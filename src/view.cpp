@@ -237,7 +237,7 @@ bool TerminalView::create(HWND parent, HINSTANCE instance) {
 }
 
 void TerminalView::layout(int x, int y, int width, int height) {
-    if (!hwnd_) {
+    if (!hwnd_ || width <= 0 || height <= 0 || IsIconic(GetAncestor(hwnd_, GA_ROOT))) {
         return;
     }
     SetWindowPos(hwnd_, nullptr, x, y, width, height, SWP_NOZORDER | SWP_NOACTIVATE);
@@ -413,13 +413,16 @@ HFONT TerminalView::resolveFont(HFONT primary, int styleIndex, uint32_t codePoin
 }
 
 void TerminalView::measure() {
-    if (!hwnd_) {
+    if (!hwnd_ || IsIconic(GetAncestor(hwnd_, GA_ROOT))) {
         return;
     }
     RECT client{};
     GetClientRect(hwnd_, &client);
     const int width = client.right - client.left;
     const int height = client.bottom - client.top;
+    if (width <= 0 || height <= 0) {
+        return;
+    }
     const int rightInset = scrollbarWidth_ + theme::Scale(6, dpi_);
     const int usableWidth = std::max(1, width - padding_ * 2 - rightInset);
     const int usableHeight = std::max(1, height - padding_ * 2);

@@ -269,6 +269,17 @@ void TestScreen(Harness& h) {
     h.check(resize.columns() == 4 && resize.rows() == 2, L"screen: resize dimensions");
     h.check(resize.cursorX() <= 3 && resize.cursorY() <= 1, L"screen: resize clamps cursor");
 
+    vt::Terminal history(80, 2, 10);
+    history.feed("12345678901\xe4\xb8\x96 keep-right-edge\r\nsecond\r\nthird");
+    history.resize(12, 2);
+    h.check(history.findText(L"keep-right-edge", true).size() == 1,
+            L"resize: narrowing preserves scrollback text");
+    history.resize(80, 2);
+    history.setScrollOffset(history.maxScrollOffset());
+    h.check(history.viewCell(11, 0).text[0] == L'\x4e16' &&
+                history.viewCell(11, 0).width == 2 && history.viewCell(12, 0).width == 0,
+            L"resize: restoring width preserves wide scrollback cells");
+
     vt::Terminal split(10, 2, 0);
     split.feed("\x1b[3");
     split.feed("1mX");
@@ -729,6 +740,20 @@ void TestStartupComponents(Harness& h) {
         h.check(elapsed < 500, L"startup: chrome construction under 500 ms",
                 std::to_wstring(elapsed) + L" ms");
         h.line(L"startup ms=" + std::to_wstring(elapsed));
+        const int columns = view.columns();
+        const int rows = view.rows();
+        // Model the transient minimized rectangle without showing a window.
+        const LONG_PTR style = GetWindowLongPtrW(host, GWL_STYLE);
+        SetWindowLongPtrW(host, GWL_STYLE, style | WS_MINIMIZE);
+        view.layout(0, 28, 160, 1);
+        h.check(view.columns() == columns && view.rows() == rows,
+                L"view: minimized parent keeps terminal dimensions");
+        SetWindowLongPtrW(host, GWL_STYLE, style);
+        view.layout(0, 28, 1200, 724);
+        view.layout(0, 28, 0, 0);
+        h.check(view.columns() == columns && view.rows() == rows,
+                L"view: empty layout keeps terminal dimensions");
+        view.layout(0, 28, 1200, 724);
         // A single press and drag must start a native selection.
         const int px = 20;
         const int py = 20;

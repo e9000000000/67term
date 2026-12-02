@@ -491,10 +491,10 @@ void App::showBurgerMenu(int section) {
 
     switch (section) {
     case -1:
-        add(kCmdMenuFile, L"File", L"Alt+F");
-        add(kCmdMenuEdit, L"Edit", L"Alt+E");
-        add(kCmdMenuView, L"View", L"Alt+V");
-        add(kCmdMenuHelp, L"Help", L"Alt+H");
+        add(kCmdMenuFile, L"File");
+        add(kCmdMenuEdit, L"Edit");
+        add(kCmdMenuView, L"View");
+        add(kCmdMenuHelp, L"Help");
         break;
     case 0:
         add(kCmdNewTab, L"New Tab", L"Ctrl+Shift+T");
@@ -967,7 +967,7 @@ void App::handleDropFiles(WPARAM wParam) {
 }
 
 void App::layout() {
-    if (!hwnd_) {
+    if (!hwnd_ || IsIconic(hwnd_)) {
         return;
     }
     RECT client{};
@@ -1128,7 +1128,9 @@ LRESULT App::handleMessage(UINT message, WPARAM wParam, LPARAM lParam) {
         break;
     }
     case WM_SIZE:
-        layout();
+        if (wParam != SIZE_MINIMIZED) {
+            layout();
+        }
         return 0;
     case WM_PAINT: {
         PAINTSTRUCT ps{};

@@ -2164,9 +2164,8 @@ void Terminal::resize(int columns, int rows) {
     for (auto& line : alt_) {
         resizeLine(line);
     }
-    for (auto& line : scrollback_) {
-        resizeLine(line);
-    }
+    // History keeps its original width. The view clips it to the viewport;
+    // narrowing the window must not permanently cut text off stored lines.
 
     if (rows < rows_) {
         const int shift = std::max(0, cursorY_ - (rows - 1));

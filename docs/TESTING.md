@@ -10,7 +10,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tests\run-startup.ps1
 ```
 
 The self-test creates no visible window. It writes `build\selftest.log` and exits
-non-zero on a failure. Current check count: **117** (`summary passed=117 failed=0`).
+non-zero on a failure. Current check count with OpenConsole installed: **124** (`summary passed=124 failed=0`).
 
 Coverage:
 
@@ -23,6 +23,7 @@ Coverage:
 - OSC title, OSC 7 directory, device attributes, cursor position report
 - bracketed paste, application cursor keys, mouse modes, alternate screen
 - scrollback growth/limit/offset, resize, split CSI sequences, invalid UTF-8
+- minimized/empty layouts preserve tab dimensions; narrowing preserves scrollback text and wide cells
 - DECALN, save/restore cursor, REP, tab stops, scroll region
 - key encoding (arrows, modifiers, function keys, Shift+Tab), Win32 input records
 - SGR/legacy mouse encoding and paste newline normalization
@@ -107,3 +108,10 @@ in mouse-reporting apps. Compare muted output and the input box with Windows
 Terminal. With Windows Terminal installed, normal tabs use its OpenConsole host
 so foreground/background queries reach 67t; the headless suite tests a live
 query and response through the host, not just the parser.
+
+Resize/minimize regression: open several tabs, print long lines (including CJK),
+then minimize and restore the window repeatedly while a background tab produces
+output. Switch through every tab: the full-size screen must remain usable.
+Scroll up, narrow the window and widen it again: the right side of stored history
+must return intact. An empty/minimized layout must not resize the shell to a tiny
+grid. Previously truncated history cannot be reconstructed by this fix.

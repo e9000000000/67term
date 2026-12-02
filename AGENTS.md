@@ -185,6 +185,10 @@ hidden chrome construction under 1 ms.
 
 ## Conventions
 
+- When a task is complete and its required checks pass, always commit the task's
+  changes and push the current branch to its remote. Do not wait for a separate
+  request to commit or push.
+
 - C++20, `/W4`, RAII, `std::wstring` for UI text, `std::string` for UTF-8 PTY
   bytes.
 - Colors and metrics live in `src/theme.h`; never hard-code random RGB values in

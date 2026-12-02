@@ -266,7 +266,8 @@ ConPTY requests it (`CSI ? 9001 h`):
 - Ctrl+Shift shortcuts reserved for the app; everything else, including Ctrl+C,
   Ctrl+D, Ctrl+Z, reaches the shell
 - paste normalizes CRLF to CR and honors bracketed paste mode
-- resize recomputes the grid and calls `ResizePseudoConsole`
+- resize recomputes the grid and calls `ResizePseudoConsole`; minimized/empty
+  layouts keep the previous grid, and scrollback retains its original line widths
 
 ## UI chrome
 
@@ -278,7 +279,8 @@ Reuses the 67ed visual language exactly:
   `kText`/`kTextDim`/`kTextFaint`, one `kAccent`
 - Custom-drawn tabs with close buttons, drag reorder, middle-click close
 - Burger opens an owner-drawn dark popup; `File`/`Edit`/`View`/`Help` items open
-  the corresponding section anchored under the burger. `Alt+F/E/V/H` do the same.
+  the corresponding section anchored under the burger. `Alt+F/E/V/H` go to the
+  terminal application instead of opening menus.
 - `View > Font...` opens the fixed-pitch font chooser and applies family/size to
   every tab. `View > Interface Font...` (`Ctrl+Shift+U`) is separate: it picks
   any screen font for the tab strip and popup menus (`uiFont`/`uiFontSize`) and
