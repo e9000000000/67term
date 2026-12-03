@@ -73,6 +73,9 @@ private:
     void applySettingsToAllViews();
 
     void saveWindowPlacement();
+    bool addTrayIcon();
+    void removeTrayIcon();
+    void restoreFromTray();
     void showAbout();
     void showFontDialog();
     void showUiFontDialog();
@@ -98,6 +101,7 @@ private:
     std::wstring shellCommand_;
 
     bool closing_ = false;
+    bool trayIcon_ = false;
     bool fullscreen_ = false;
     bool sessionReady_ = false;
     LONG_PTR savedStyle_ = 0;

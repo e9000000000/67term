@@ -115,3 +115,12 @@ output. Switch through every tab: the full-size screen must remain usable.
 Scroll up, narrow the window and widen it again: the right side of stored history
 must return intact. An empty/minimized layout must not resize the shell to a tiny
 grid. Previously truncated history cannot be reconstructed by this fix.
+# Minimize to tray
+
+- Enable **View > Minimize to Tray** in the burger menu, then minimize the window.
+  The taskbar button disappears and a 67t notification-area icon appears; shells keep running.
+- Click the icon to restore the window. Repeat from a maximized window and check it restores maximized.
+- Right-click the icon and check **Restore** and **Exit**. Exit must close the shells and remove the icon.
+- While hidden, launch 67t again: the window restores with the new tab.
+- Restart Explorer while hidden: the tray icon returns and can restore the window.
+- Restart 67t and check the option is remembered. Disable it and check normal taskbar minimization.

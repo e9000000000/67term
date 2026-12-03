@@ -13,6 +13,7 @@ struct Settings {
     std::wstring shell;  // empty = automatic (pwsh, powershell, cmd)
     int scrollback = 10000;
     bool cursorBlink = true;
+    bool minimizeToTray = false;
     RECT window{};
     bool hasWindow = false;
     bool maximized = false;

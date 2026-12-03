@@ -25,6 +25,8 @@ namespace {
 constexpr wchar_t kMainClass[] = L"67tMainWindow";
 constexpr wchar_t kAppName[] = L"67t";
 constexpr int kDefaultFontSize = 16;
+constexpr UINT kTrayMessage = WM_APP + 100;
+const UINT kTaskbarCreated = RegisterWindowMessageW(L"TaskbarCreated");
 
 void EnableDarkTitleBar(HWND hwnd) {
     BOOL dark = TRUE;
@@ -532,6 +534,8 @@ void App::showBurgerMenu(int section) {
         add(kCmdUiFont, L"Interface Font...", L"Ctrl+Shift+U", true);
         separator();
         add(kCmdToggleFullscreen, L"Full Screen", L"F11", true, state.fullscreen);
+        add(kCmdToggleMinimizeToTray, L"Minimize to Tray", L"", true,
+            settings_.minimizeToTray);
         add(kCmdToggleCursorBlink, L"Blinking Cursor", L"", true, state.cursorBlink);
         separator();
         add(kCmdScrollback1k, L"Scrollback: 1,000 lines", L"", true,
@@ -656,6 +660,10 @@ void App::onCommand(UINT id) {
         break;
     case kCmdToggleCursorBlink:
         applyCursorBlink(!settings_.cursorBlink);
+        break;
+    case kCmdToggleMinimizeToTray:
+        settings_.minimizeToTray = !settings_.minimizeToTray;
+        SaveSettings(settings_);
         break;
     case kCmdScrollback1k:
         applyScrollback(1000);
@@ -797,13 +805,44 @@ void App::toggleFullscreen() {
     layout();
 }
 
+bool App::addTrayIcon() {
+    NOTIFYICONDATAW icon{};
+    icon.cbSize = sizeof(icon);
+    icon.hWnd = hwnd_;
+    icon.uID = 1;
+    icon.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
+    icon.uCallbackMessage = kTrayMessage;
+    icon.hIcon = LoadIconW(instance_, MAKEINTRESOURCEW(1));
+    lstrcpynW(icon.szTip, kAppName, static_cast<int>(std::size(icon.szTip)));
+    trayIcon_ = Shell_NotifyIconW(NIM_ADD, &icon) != FALSE;
+    return trayIcon_;
+}
+
+void App::removeTrayIcon() {
+    if (!trayIcon_) {
+        return;
+    }
+    NOTIFYICONDATAW icon{};
+    icon.cbSize = sizeof(icon);
+    icon.hWnd = hwnd_;
+    icon.uID = 1;
+    Shell_NotifyIconW(NIM_DELETE, &icon);
+    trayIcon_ = false;
+}
+
+void App::restoreFromTray() {
+    ShowWindow(hwnd_, SW_RESTORE);
+    SetForegroundWindow(hwnd_);
+}
+
 void App::saveWindowPlacement() {
     WINDOWPLACEMENT placement{};
     placement.length = sizeof(placement);
     if (GetWindowPlacement(hwnd_, &placement)) {
         settings_.window = placement.rcNormalPosition;
         settings_.hasWindow = true;
-        settings_.maximized = placement.showCmd == SW_SHOWMAXIMIZED;
+        settings_.maximized = placement.showCmd == SW_SHOWMAXIMIZED ||
+            (placement.showCmd == SW_SHOWMINIMIZED && (placement.flags & WPF_RESTORETOMAXIMIZED));
     }
     SaveSettings(settings_);
 }
@@ -1050,6 +1089,13 @@ LRESULT CALLBACK App::WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPa
 }
 
 LRESULT App::handleMessage(UINT message, WPARAM wParam, LPARAM lParam) {
+    if (message == kTaskbarCreated && trayIcon_) {
+        trayIcon_ = false;
+        if (!addTrayIcon()) {
+            restoreFromTray();
+        }
+        return 0;
+    }
     if (message >= kViewTitleChanged && message <= kViewContextMenu) {
         switch (message) {
         case kViewTitleChanged:
@@ -1100,6 +1146,27 @@ LRESULT App::handleMessage(UINT message, WPARAM wParam, LPARAM lParam) {
     }
 
     switch (message) {
+    case kTrayMessage:
+        if (lParam == WM_LBUTTONUP || lParam == WM_LBUTTONDBLCLK) {
+            restoreFromTray();
+        } else if (lParam == WM_RBUTTONUP || lParam == WM_CONTEXTMENU) {
+            POINT point{};
+            GetCursorPos(&point);
+            HMENU menu = CreatePopupMenu();
+            AppendMenuW(menu, MF_STRING, 1, L"Restore");
+            AppendMenuW(menu, MF_STRING, 2, L"Exit");
+            SetForegroundWindow(hwnd_);
+            const UINT command = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON,
+                                                point.x, point.y, 0, hwnd_, nullptr);
+            DestroyMenu(menu);
+            PostMessageW(hwnd_, WM_NULL, 0, 0);
+            if (command == 1) {
+                restoreFromTray();
+            } else if (command == 2) {
+                PostMessageW(hwnd_, WM_CLOSE, 0, 0);
+            }
+        }
+        return 0;
     case WM_COMMAND:
         onCommand(LOWORD(wParam));
         return 0;
@@ -1128,7 +1195,12 @@ LRESULT App::handleMessage(UINT message, WPARAM wParam, LPARAM lParam) {
         break;
     }
     case WM_SIZE:
-        if (wParam != SIZE_MINIMIZED) {
+        if (wParam == SIZE_MINIMIZED) {
+            if (settings_.minimizeToTray && !trayIcon_ && addTrayIcon()) {
+                ShowWindow(hwnd_, SW_HIDE);
+            }
+        } else {
+            removeTrayIcon();
             layout();
         }
         return 0;
@@ -1240,6 +1312,7 @@ LRESULT App::handleMessage(UINT message, WPARAM wParam, LPARAM lParam) {
         DestroyWindow(hwnd_);
         return 0;
     case WM_DESTROY:
+        removeTrayIcon();
         closeAllTabs();
         if (accel_) {
             DestroyAcceleratorTable(accel_);

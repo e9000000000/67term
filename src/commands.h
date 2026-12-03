@@ -41,5 +41,6 @@ enum : unsigned int {
     kCmdUiFont,
     kCmdSetDefaultTerminal,
     kCmdRestoreDefaultTerminal,
+    kCmdToggleMinimizeToTray,
     kCmdTabBase = 3000,
 };

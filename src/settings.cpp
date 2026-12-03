@@ -61,6 +61,7 @@ bool LoadSettings(Settings& settings) {
     settings.shell = ReadString(path, L"shell", L"");
     settings.scrollback = std::clamp(ReadInt(path, L"scrollback", 10000), 0, 100000);
     settings.cursorBlink = ReadInt(path, L"cursorBlink", 1) != 0;
+    settings.minimizeToTray = ReadInt(path, L"minimizeToTray", 0) != 0;
 
     const int left = ReadInt(path, L"windowLeft", INT_MIN);
     const int top = ReadInt(path, L"windowTop", INT_MIN);
@@ -90,6 +91,7 @@ bool SaveSettings(const Settings& settings) {
     WriteValue(temp, L"shell", settings.shell);
     WriteValue(temp, L"scrollback", std::to_wstring(settings.scrollback));
     WriteValue(temp, L"cursorBlink", settings.cursorBlink ? L"1" : L"0");
+    WriteValue(temp, L"minimizeToTray", settings.minimizeToTray ? L"1" : L"0");
     if (settings.hasWindow) {
         WriteValue(temp, L"windowLeft", std::to_wstring(settings.window.left));
         WriteValue(temp, L"windowTop", std::to_wstring(settings.window.top));
