@@ -68,7 +68,9 @@ Reference numbers (this machine, release build):
 - `Ctrl+Shift+F`, type a word that exists in scrollback: all matches highlight,
   Enter/Shift+Enter jump between them, Esc returns focus to the shell.
 - `Ctrl+Shift+T` twice, switch with `Ctrl+Tab`, drag tabs, middle-click/close.
-- Type `exit`: tab shows `(exited)`; `Ctrl+Shift+R` restarts the shell.
+- Type `exit`: the tab closes automatically; other tabs stay open. Exiting the
+  last tab closes the window. A shell startup failure stays visible for diagnosis
+  and `Ctrl+Shift+R` retries it.
 - Resize the window and run `mode con` / `$Host.UI.RawUI.WindowSize`; check the
   reported size.
 - Run a mouse-aware program if available (`more`, `vim`), verify clicks/wheel.

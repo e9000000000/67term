@@ -1112,6 +1112,10 @@ LRESULT App::handleMessage(UINT message, WPARAM wParam, LPARAM lParam) {
             return 0;
         case kViewExited:
             if (const int index = indexOfView(reinterpret_cast<HWND>(wParam)); index >= 0) {
+                if (lParam != 0 && tabs_[static_cast<size_t>(index)]->view->exited()) {
+                    closeTab(index);
+                    return 0;
+                }
                 TermTab& tab = *tabs_[static_cast<size_t>(index)];
                 tab.exited = true;
                 tab.activity = true;

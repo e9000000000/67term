@@ -765,8 +765,9 @@ void TerminalView::onSessionExit() {
     exited_ = true;
     starting_ = false;
     if (!wasExited) {
-        terminal_.feed("\r\n\x1b[38;5;244m[process exited - Ctrl+Shift+R to restart]\x1b[0m\r\n");
-        notifyParent(kViewExited);
+        // Defer tab destruction until this view's message handler returns.
+        // Startup failures still use the synchronous notification and stay visible.
+        PostMessageW(parent_, kViewExited, reinterpret_cast<WPARAM>(hwnd_), 1);
     }
     invalidate();
 }
