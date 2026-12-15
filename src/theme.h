@@ -34,7 +34,7 @@ constexpr int kTabMaxWidth = 240;
 
 // Terminal surface.
 constexpr COLORREF kTermFg = RGB(204, 204, 204);
-constexpr COLORREF kTermBg = RGB(9, 9, 11);
+constexpr COLORREF kTermBg = RGB(9, 9, 9);
 constexpr COLORREF kTermSelection = RGB(31, 63, 94);
 constexpr COLORREF kTermSearch = RGB(34, 52, 46);
 constexpr COLORREF kTermSearchCurrent = RGB(74, 112, 80);

@@ -220,7 +220,7 @@ void TestScreen(Harness& h) {
     responses.clear();
     title.feed("\x1b]10;?\x07\x1b]11;?\x1b\\");
     h.check(responses == "\x1b]10;rgb:cccc/cccc/cccc\x1b\\"
-                         "\x1b]11;rgb:0909/0909/0b0b\x1b\\",
+                         "\x1b]11;rgb:0909/0909/0909\x1b\\",
             L"screen: default color queries");
 
     vt::Terminal modes(20, 5, 10);
@@ -411,7 +411,7 @@ void TestPty(Harness& h) {
         const bool colors = runCommand(
             LR"cmd(powershell.exe -NoProfile -Command "$e=[char]27; [Console]::Write($e+']11;?'+[char]7); $s=''; do { $c=[Console]::ReadKey($true).KeyChar; $s+=$c } while ($c -ne '\'); [Console]::Write('REPLY='+$s.Substring(1))")cmd",
             output, error, true);
-        h.check(colors && output.find("REPLY=]11;rgb:0909/0909/0b0b") != std::string::npos,
+        h.check(colors && output.find("REPLY=]11;rgb:0909/0909/0909") != std::string::npos,
                 L"pty: live color query reaches renderer and reply reaches client", error);
     } else {
         h.line(L"[skip] live color query: Windows Terminal OpenConsole is not installed");

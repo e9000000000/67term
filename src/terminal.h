@@ -238,7 +238,7 @@ private:
     int scrollbackLimit_ = 10000;
     int scrollOffset_ = 0;
     Color defaultFg_ = Color::RgbColor(204, 204, 204);
-    Color defaultBg_ = Color::RgbColor(9, 9, 11);
+    Color defaultBg_ = Color::RgbColor(9, 9, 9);
     bool altActive_ = false;
 
     int cursorX_ = 0;
