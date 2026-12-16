@@ -29,6 +29,7 @@ constexpr int kDefaultFontSize = 16;
 constexpr UINT kTrayMessage = WM_APP + 100;
 constexpr int kQuakeHotkey = 1;
 constexpr UINT_PTR kQuakeAnimationTimer = 0x67;
+constexpr UINT_PTR kScheduleTimer = 0x68;
 const UINT kTaskbarCreated = RegisterWindowMessageW(L"TaskbarCreated");
 
 void EnableDarkTitleBar(HWND hwnd) {
@@ -205,6 +206,29 @@ bool App::create(const LaunchOptions& options, std::unique_ptr<PtyHandoff> hando
     }
     sessionReady_ = true;
     registerQuakeHotkeys();
+    schedules_.init(hwnd_, [this](const schedule::Job& job) {
+        if (!job.directory.empty() && !IsDirectory(job.directory)) {
+            ShowError(hwnd_, GetErrorText(L"Cannot run scheduled command in " + job.directory, ERROR_PATH_NOT_FOUND));
+            return;
+        }
+        std::wstring directory = job.directory;
+        if (directory.empty()) {
+            wchar_t profile[32768]{};
+            const DWORD count = GetEnvironmentVariableW(L"USERPROFILE", profile, static_cast<DWORD>(std::size(profile)));
+            directory = count && count < std::size(profile) ? profile : ExeDirectory();
+        }
+        const HWND previousFocus = GetFocus();
+        const bool foreground = GetForegroundWindow() == hwnd_;
+        addTab(directory, nullptr, schedule::ShellCommand(job.command), job.name);
+        if (!foreground && previousFocus && IsWindowVisible(previousFocus)) SetFocus(previousFocus);
+        // Do not steal focus or interrupt the user's other windows.
+        if (IsIconic(hwnd_) || !IsWindowVisible(hwnd_)) {
+            FLASHWINFO flash{sizeof(flash), hwnd_, FLASHW_TRAY, 3, 0};
+            FlashWindowEx(&flash);
+        }
+    });
+    SetTimer(hwnd_, kScheduleTimer, 60000, nullptr);
+    PostMessageW(hwnd_, WM_TIMER, kScheduleTimer, 0);
     return true;
 }
 
@@ -227,6 +251,7 @@ int App::run() {
             continue;
         }
         if (message.message == WM_INPUTLANGCHANGE) registerQuakeHotkeys();
+        if (schedules_.message(message)) continue;
         if (accel_ && TranslateAcceleratorW(hwnd_, accel_, &message)) {
             continue;
         }
@@ -294,7 +319,7 @@ int App::indexOfView(HWND view) const {
 }
 
 TermTab& App::addTab(const std::wstring& workingDirectory, std::unique_ptr<PtyHandoff> handoff,
-                     const std::wstring& shellOverride) {
+                     const std::wstring& shellOverride, const std::wstring& titleHint) {
     const std::wstring shell =
         shellint::Prepare(shellOverride.empty() ? shellCommand_ : shellOverride);
     auto tab = std::make_unique<TermTab>();
@@ -312,7 +337,7 @@ TermTab& App::addTab(const std::wstring& workingDirectory, std::unique_ptr<PtyHa
     }
     tab->view->setAppearance(settings_.fontFamily, settings_.fontSize, settings_.cursorBlink,
                              settings_.scrollback);
-    const std::wstring hint =
+    const std::wstring hint = !titleHint.empty() ? titleHint :
         handoff ? (handoff->title.empty() ? handoff->clientName : handoff->title)
                 : ShellNameFromCommand(shell);
     tab->lastTitle = hint.empty() ? L"Terminal" : hint;
@@ -537,6 +562,7 @@ void App::showBurgerMenu(int section) {
         add(kCmdRestoreDefaultTerminal, L"Restore Previous Default Terminal", L"",
             defterm::CanRestore());
         add(kCmdToggleStartup, L"Start with Windows", L"", true, startup::Enabled());
+        add(kCmdScheduledCommands, L"Scheduled Commands...", L"", true);
         separator();
         add(kCmdExit, L"Exit", L"Alt+F4");
         break;
@@ -745,6 +771,9 @@ void App::onCommand(UINT id) {
         break;
     case kCmdUiFont:
         showUiFontDialog();
+        break;
+    case kCmdScheduledCommands:
+        schedules_.show();
         break;
     case kCmdToggleStartup: {
         std::wstring error;
@@ -1371,11 +1400,24 @@ LRESULT App::handleMessage(UINT message, WPARAM wParam, LPARAM lParam) {
         }
         break;
     case WM_TIMER:
+        if (wParam == kScheduleTimer) {
+            schedules_.tick();
+            const SYSTEMTIME now = schedule::LocalNow();
+            SetTimer(hwnd_, kScheduleTimer, 60000 - now.wSecond * 1000 - now.wMilliseconds, nullptr);
+            return 0;
+        }
         if (wParam == kQuakeAnimationTimer) {
             stepQuakeAnimation();
             return 0;
         }
         break;
+    case WM_TIMECHANGE:
+        PostMessageW(hwnd_, WM_TIMER, kScheduleTimer, 0);
+        return 0;
+    case WM_POWERBROADCAST:
+        if (wParam == PBT_APMRESUMEAUTOMATIC || wParam == PBT_APMRESUMESUSPEND)
+            PostMessageW(hwnd_, WM_TIMER, kScheduleTimer, 0);
+        return TRUE;
     case WM_SETCURSOR:
         if (quake_ && LOWORD(lParam) == HTCLIENT) {
             POINT point{};
@@ -1651,6 +1693,7 @@ LRESULT App::handleMessage(UINT message, WPARAM wParam, LPARAM lParam) {
         return 0;
     case WM_DESTROY:
         KillTimer(hwnd_, kQuakeAnimationTimer);
+        KillTimer(hwnd_, kScheduleTimer);
         for (UINT key : quakeKeys_) UnregisterHotKey(hwnd_, kQuakeHotkey + static_cast<int>(key));
         removeTrayIcon();
         closeAllTabs();

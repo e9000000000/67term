@@ -9,6 +9,7 @@
 #include "cli.h"
 #include "menubar.h"
 #include "settings.h"
+#include "scheduler.h"
 #include "tabbar.h"
 #include "view.h"
 
@@ -54,7 +55,7 @@ private:
     int indexOfView(HWND view) const;
     TermTab& addTab(const std::wstring& workingDirectory,
                     std::unique_ptr<PtyHandoff> handoff = nullptr,
-                    const std::wstring& shellOverride = {});
+                    const std::wstring& shellOverride = {}, const std::wstring& titleHint = {});
     void closeTab(int index);
     void closeOtherTabs(int keep);
     void closeAllTabs();
@@ -106,6 +107,7 @@ private:
     std::vector<std::unique_ptr<TermTab>> tabs_;
     int active_ = -1;
     Settings settings_;
+    schedule::Manager schedules_;
     LaunchOptions options_;
     std::wstring shellCommand_;
 

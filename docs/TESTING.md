@@ -10,7 +10,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tests\run-startup.ps1
 ```
 
 The self-test creates no visible window. It writes `build\selftest.log` and exits
-non-zero on a failure. Current check count with OpenConsole installed: **124** (`summary passed=124 failed=0`).
+non-zero on a failure. Current check count with OpenConsole installed: **157** (`summary passed=157 failed=0`).
 
 Coverage:
 
@@ -103,6 +103,21 @@ Reference numbers (this machine, release build):
   Reopening 67t preserves the check; signing in starts it. Disabling removes
   only that value and clears the check. Test a path with spaces. No elevation
   is required, and the feature is off until explicitly enabled.
+- File > Scheduled Commands: a separate dark native window opens. Add a named
+  multiline PowerShell command, optional working directory, Once or Every day,
+  a date/start date and local HH:mm. Save, reopen, edit, disable and delete it.
+  Run now opens a new named tab immediately; the command's output and standard
+  PowerShell prompt stay available afterward, including after command errors.
+  Schedule a one-time command for the next minute, and verify exactly one tab
+  opens and the job becomes disabled. Repeat with a daily command and verify it
+  advances to tomorrow. Keep two terminal windows open: the job must run once.
+  Sleep past a due time, resume, and check one catch-up run. Close/restart 67t
+  after a due time: one overdue run should happen. The editor explains that
+  schedules require 67t to be running. Test Unicode, quotes, multiline scripts,
+  paths with spaces, conflicting editors, and both normal and dropdown windows.
+  Headless coverage exercises the real editor against an isolated temporary
+  file, duplicate-run prevention, time advancement, persistence and a real
+  ConPTY command followed by interactive PowerShell input.
 - Run a mouse-aware program if available (`more`, `vim`), verify clicks/wheel.
 - DPI 125/150/200%: font and grid stay aligned; F11 toggles full screen.
 - `View > Interface Font...` (`Ctrl+Shift+U`): pick a larger font and confirm the

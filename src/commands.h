@@ -44,5 +44,6 @@ enum : unsigned int {
     kCmdToggleMinimizeToTray,
     kCmdToggleQuake,
     kCmdToggleStartup,
+    kCmdScheduledCommands,
     kCmdTabBase = 3000,
 };

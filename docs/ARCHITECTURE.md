@@ -20,6 +20,30 @@ shell. There is no daemon and no network listener. The only cross-process
 handoffs are single-instance tab forwarding and the optional Windows
 default-terminal COM delegation described below.
 
+## Scheduled commands
+
+`scheduler.*` owns a modeless native command editor and the saved job model.
+File > Scheduled Commands supports one-time date/time jobs, daily jobs with a
+start date, enable/disable, edit/delete, and manual Run now. Commands, names and
+directories are UTF-8 encoded as hex in a bounded versioned text file at
+`%APPDATA%\67t\scheduled-commands.txt`; writes use the atomic state-file helper.
+
+A UI-thread timer checks due jobs at local minute boundaries, at startup, and
+after clock changes or resume. Scheduling requires a running 67t process;
+Start with Windows can keep it available after sign-in. Missed jobs run once
+when the app resumes, rather than replaying every missed daily occurrence.
+Daily times follow local wall time, so clock jumps and daylight-saving changes
+do not create a burst of repeated runs. A per-user named mutex serializes
+reload/update/save across windows. Dispatch state is saved before launching,
+preventing duplicate launches from another window; a crash between that save
+and shell creation can lose an attempt. Editors detect conflicting saves.
+
+Each dispatch opens a named ConPTY tab using the system PowerShell with
+`-NoExit -EncodedCommand`. The UTF-16 encoded script installs the normal OSC 7
+prompt wrapper and invokes the saved command. Completion leaves the same
+interactive shell and its output available in the tab. No Task Scheduler
+service, network access, third-party runtime, or reader-thread UI access is used.
+
 ## Single instance
 
 The first process in a session creates a hidden top-level receiver window

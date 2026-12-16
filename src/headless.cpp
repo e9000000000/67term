@@ -1,4 +1,5 @@
 #include <windows.h>
+#include <commctrl.h>
 #include <psapi.h>
 
 #include <algorithm>
@@ -21,6 +22,7 @@
 #include "util.h"
 #include "view.h"
 #include "windowrect.h"
+#include "scheduler.h"
 
 namespace {
 
@@ -370,6 +372,66 @@ void TestInput(Harness& h) {
             L"input: win32 key release");
 
     h.check(input::NormalizePaste(L"a\r\nb\rc\nd") == L"a\rb\rc\nd", L"input: paste newlines");
+}
+
+void TestSchedules(Harness& h) {
+    SYSTEMTIME time{}; time.wYear = 2028; time.wMonth = 2; time.wDay = 28; time.wHour = 14; time.wMinute = 35;
+    schedule::Job job{L"Backup \u4e16\u754c", L"Write-Output 'hello'\nWrite-Output \"\u2713\"", L"C:\\folder with spaces", true, true, schedule::Stamp(time)};
+    const std::string serialized = schedule::Serialize({job});
+    std::vector<schedule::Job> loaded;
+    h.check(schedule::Parse(serialized, loaded) && loaded.size() == 1 &&
+        loaded[0].name == job.name && loaded[0].command == job.command &&
+        loaded[0].directory == job.directory && loaded[0].next == job.next && loaded[0].daily,
+        L"schedule: Unicode multiline commands and times survive serialization");
+    h.check(!schedule::Parse("67t-schedules-v1\n1 1 4 broken ff -\n", loaded) && loaded.size() == 1,
+        L"schedule: malformed state is rejected without replacing jobs");
+    time.wDay = 29; time.wHour = 18;
+    const auto now = schedule::Stamp(time);
+    schedule::Advance(job, now);
+    time.wMonth = 3; time.wDay = 1; time.wHour = 14;
+    h.check(job.next == schedule::Stamp(time) && job.enabled,
+        L"schedule: overdue daily job advances once across leap day");
+    job.daily = false; schedule::Advance(job, now);
+    h.check(!job.enabled, L"schedule: one-time command disables after dispatch");
+    h.check(schedule::Parse(schedule::Serialize({job}), loaded) && !loaded[0].enabled,
+        L"schedule: one-time completion survives restart");
+    job.daily = true; job.enabled = true; job.next = schedule::Stamp(time);
+    schedule::Advance(job, job.next);
+    time.wDay = 2;
+    h.check(job.next == schedule::Stamp(time), L"schedule: exact-time daily run cannot repeat that day");
+
+    PtySession session; std::wstring error;
+    const bool started = session.start(schedule::ShellCommand(L"Write-Output 'SCHEDULE_DONE_\u4e16\u754c'"),
+        ExeDirectory(), 100, 30, nullptr, error);
+    h.check(started, L"schedule: PowerShell command starts in ConPTY", error);
+    if (!started) return;
+    vt::Terminal terminal(100, 30, 200);
+    terminal.setResponseCallback([&](std::string reply) { session.write(reply); });
+    const auto waitFor = [&](const std::wstring& needle) {
+        const auto deadline = GetTickCount64() + 10000;
+        while (GetTickCount64() < deadline) {
+            std::string data;
+            while (session.drain(data)) terminal.feed(data);
+            if (ScreenText(terminal).find(needle) != std::wstring::npos) return true;
+            if (session.exited()) break;
+            Sleep(15);
+        }
+        return false;
+    };
+    h.check(waitFor(L"SCHEDULE_DONE_\u4e16\u754c"), L"schedule: encoded Unicode command produces output");
+    h.check(waitFor(L"PS ") && session.running(), L"schedule: completed command leaves an interactive prompt");
+    // Generate records just like live input when ConPTY selects Win32 input mode.
+    const std::wstring followup = L"Write-Output ('FOLLOW'+'UP_OK')\r";
+    if (terminal.win32InputMode()) {
+        for (wchar_t ch : followup) {
+            const WORD vk = ch == L'\r' ? VK_RETURN : static_cast<WORD>(VkKeyScanW(ch) & 0xff);
+            const WORD scan = static_cast<WORD>(MapVirtualKeyW(vk, MAPVK_VK_TO_VSC));
+            session.write(input::EncodeWin32Key(vk, scan, ch, true, 0, 1));
+            session.write(input::EncodeWin32Key(vk, scan, 0, false, 0, 1));
+        }
+    } else session.write(WideToUtf8(followup));
+    h.check(waitFor(L"FOLLOWUP_OK"), L"schedule: prompt accepts another command after completion");
+    session.close();
 }
 
 void TestPty(Harness& h) {
@@ -761,6 +823,50 @@ void TestStartupComponents(Harness& h) {
         h.check(elapsed < 500, L"startup: chrome construction under 500 ms",
                 std::to_wstring(elapsed) + L" ms");
         h.line(L"startup ms=" + std::to_wstring(elapsed));
+        // Exercise the real editor and dispatch logic against an isolated file,
+        // with both windows hidden and without touching the user's schedules.
+        wchar_t temporaryDirectory[MAX_PATH]{}, schedulePath[MAX_PATH]{};
+        GetTempPathW(MAX_PATH, temporaryDirectory);
+        if (GetTempFileNameW(temporaryDirectory, L"67q", 0, schedulePath)) {
+            std::wstring saveError;
+            const bool initialized = WriteTextFileAtomic(schedulePath, schedule::Serialize({}), saveError);
+            h.check(initialized, L"schedule: isolated schedule store", saveError);
+            if (initialized) {
+                int executions = 0;
+                schedule::Manager manager, second;
+                manager.init(host, [&](const schedule::Job&) { ++executions; }, schedulePath);
+                second.init(host, [&](const schedule::Job&) { ++executions; }, schedulePath);
+                manager.show(false);
+                HWND editor = manager.hwnd();
+                h.check(editor && !IsWindowVisible(editor) &&
+                    GetDlgItem(editor, schedule::Date) && GetDlgItem(editor, schedule::Time),
+                    L"schedule: separate native editor and date/time controls create headlessly");
+                if (editor) {
+                    SetDlgItemTextW(editor, schedule::Name, L"test once");
+                    SetDlgItemTextW(editor, schedule::Command, L"Write-Output 'test'\r\nGet-Date");
+                    SYSTEMTIME due = schedule::LocalNow(); due.wSecond = 0; due.wMilliseconds = 0;
+                    SendDlgItemMessageW(editor, schedule::Date, DTM_SETSYSTEMTIME, GDT_VALID, reinterpret_cast<LPARAM>(&due));
+                    SendDlgItemMessageW(editor, schedule::Time, DTM_SETSYSTEMTIME, GDT_VALID, reinterpret_cast<LPARAM>(&due));
+                    SendMessageW(editor, WM_COMMAND, schedule::Save, 0);
+                    std::string saved; std::vector<schedule::Job> records;
+                    h.check(ReadTextFile(schedulePath, saved) && schedule::Parse(saved, records) &&
+                        records.size() == 1 && records[0].enabled && records[0].command.find(L"Get-Date") != std::wstring::npos,
+                        L"schedule: editor saves a multiline one-time command");
+                    manager.tick(); second.tick(); manager.tick();
+                    h.check(executions == 1, L"schedule: multiple terminal windows dispatch due job only once");
+                    h.check(ReadTextFile(schedulePath, saved) && schedule::Parse(saved, records) && !records[0].enabled,
+                        L"schedule: dispatch persists one-time completion before execution");
+                    SendMessageW(editor, WM_COMMAND, schedule::Run, 0);
+                    h.check(executions == 2, L"schedule: Run now dispatches editor command without waiting");
+                    SendDlgItemMessageW(editor, schedule::List, LB_SETCURSEL, 0, 0);
+                    SendMessageW(editor, WM_COMMAND, MAKEWPARAM(schedule::List, LBN_SELCHANGE), 0);
+                    SendMessageW(editor, WM_COMMAND, schedule::Delete, 0);
+                    h.check(ReadTextFile(schedulePath, saved) && schedule::Parse(saved, records) && records.empty(),
+                        L"schedule: editor deletes saved command");
+                }
+            }
+            DeleteFileW(schedulePath);
+        } else h.check(false, L"schedule: temporary store path");
         const RECT work{-1920, -100, 0, 980};
         RECT dropdown = windowrect::Quake(work, 1000, 400, 144);
         h.check(dropdown.left == -1710 && dropdown.top == -100 &&
@@ -856,6 +962,7 @@ int RunSelfTest(const std::wstring& logPath) {
     TestUnicode(harness);
     TestScreen(harness);
     TestInput(harness);
+    TestSchedules(harness);
     TestPty(harness);
     TestWin32Input(harness);
     TestSearch(harness);
