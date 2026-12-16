@@ -16,6 +16,7 @@
 #include "defterm.h"
 #include "handoff.h"
 #include "shellintegration.h"
+#include "startup.h"
 #include "theme.h"
 #include "util.h"
 #include "windowrect.h"
@@ -535,6 +536,7 @@ void App::showBurgerMenu(int section) {
             defterm::IsDefault());
         add(kCmdRestoreDefaultTerminal, L"Restore Previous Default Terminal", L"",
             defterm::CanRestore());
+        add(kCmdToggleStartup, L"Start with Windows", L"", true, startup::Enabled());
         separator();
         add(kCmdExit, L"Exit", L"Alt+F4");
         break;
@@ -744,6 +746,11 @@ void App::onCommand(UINT id) {
     case kCmdUiFont:
         showUiFontDialog();
         break;
+    case kCmdToggleStartup: {
+        std::wstring error;
+        if (!startup::SetEnabled(!startup::Enabled(), error)) ShowError(hwnd_, error);
+        break;
+    }
     case kCmdSetDefaultTerminal: {
         if (defterm::IsDefault()) {
             MessageBoxW(hwnd_, L"67t is already the default terminal.",

@@ -43,5 +43,6 @@ enum : unsigned int {
     kCmdRestoreDefaultTerminal,
     kCmdToggleMinimizeToTray,
     kCmdToggleQuake,
+    kCmdToggleStartup,
     kCmdTabBase = 3000,
 };

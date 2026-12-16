@@ -98,6 +98,11 @@ Reference numbers (this machine, release build):
   focus changes, OSC title updates, resizing, or dropdown animations.
 - Resize the window and run `mode con` / `$Host.UI.RawUI.WindowSize`; check the
   reported size.
+- File > Start with Windows: enabling checks the item and writes a quoted path
+  to the current EXE at HKCU\Software\Microsoft\Windows\CurrentVersion\Run\67t.
+  Reopening 67t preserves the check; signing in starts it. Disabling removes
+  only that value and clears the check. Test a path with spaces. No elevation
+  is required, and the feature is off until explicitly enabled.
 - Run a mouse-aware program if available (`more`, `vim`), verify clicks/wheel.
 - DPI 125/150/200%: font and grid stay aligned; F11 toggles full screen.
 - `View > Interface Font...` (`Ctrl+Shift+U`): pick a larger font and confirm the
