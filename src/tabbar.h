@@ -28,6 +28,7 @@ public:
     void setTabs(std::vector<TabVisual> tabs, int active);
     void setActive(int active);
     void setFont(const std::wstring& face, int points);
+    void setVertical(bool vertical);
     void layout(int x, int y, int width, int height);
     int preferredHeight(HWND reference) const;
     void invalidate();
@@ -60,6 +61,7 @@ private:
     int scrollX_ = 0;
 
     bool dragging_ = false;
+    bool vertical_ = false;
     int dragIndex_ = -1;
     int dragStartX_ = 0;
     int dragStartY_ = 0;

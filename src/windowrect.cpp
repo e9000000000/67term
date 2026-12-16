@@ -1,8 +1,20 @@
 #include "windowrect.h"
 
 #include <algorithm>
+#include "theme.h"
 
 namespace windowrect {
+
+RECT Quake(const RECT& work, int widthDip, int heightDip, UINT dpi) {
+    const int availableWidth = std::max(1L, work.right - work.left);
+    const int availableHeight = std::max(1L, work.bottom - work.top);
+    const int width = widthDip > 0 ? std::clamp(MulDiv(widthDip, static_cast<int>(dpi), 96),
+        std::min(theme::Scale(theme::kQuakeMinWidth, dpi), availableWidth), availableWidth) : availableWidth;
+    const int height = heightDip > 0 ? std::clamp(MulDiv(heightDip, static_cast<int>(dpi), 96),
+        std::min(theme::Scale(theme::kQuakeMinHeight, dpi), availableHeight), availableHeight) : std::max(1, availableHeight / 2);
+    const int left = work.left + (availableWidth - width) / 2;
+    return RECT{left, work.top, left + width, work.top + height};
+}
 
 RECT ClampToWork(const RECT& window, const RECT& work, int margin) {
     const int workWidth = std::max(1, static_cast<int>(work.right - work.left));

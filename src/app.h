@@ -72,6 +72,10 @@ private:
     void placeQuake();
     void hideQuake();
     void registerQuakeHotkeys();
+    void animateQuake(bool show);
+    void stepQuakeAnimation();
+    void finishQuakeAnimation();
+    void saveQuakeSize();
     void applyFontSize(int size);
     void applyScrollback(int lines);
     void applyCursorBlink(bool enabled);
@@ -113,6 +117,14 @@ private:
     std::vector<UINT> quakeKeys_;
     WINDOWPLACEMENT quakePlacement_{sizeof(WINDOWPLACEMENT)};
     LONG_PTR quakeStyle_ = 0;
+    RECT quakeRect_{};
+    RECT quakeDivider_{};
+    bool quakeDividerDrag_ = false;
+    bool quakeAnimating_ = false;
+    bool quakeShowing_ = false;
+    ULONGLONG quakeAnimationStart_ = 0;
+    double quakeAnimationFrom_ = 0;
+    double quakeVisible_ = 0;
     bool sessionReady_ = false;
     LONG_PTR savedStyle_ = 0;
     RECT savedRect_{};

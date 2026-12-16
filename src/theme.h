@@ -31,6 +31,14 @@ constexpr int kStatusHeight = 24;
 constexpr int kTabWidth = 190;
 constexpr int kTabMinWidth = 96;
 constexpr int kTabMaxWidth = 240;
+constexpr int kQuakeResizeBorder = 5;
+constexpr int kQuakeSplitter = 5;
+constexpr int kQuakeSidebarMin = 96;
+constexpr int kQuakeSidebarMax = 600;
+constexpr int kQuakeTerminalMin = 240;
+constexpr int kQuakeMinWidth = 560;
+constexpr int kQuakeMinHeight = 200;
+constexpr int kQuakeAnimationMs = 200;
 
 // Terminal surface.
 constexpr COLORREF kTermFg = RGB(204, 204, 204);

@@ -20,6 +20,7 @@
 #include "theme.h"
 #include "util.h"
 #include "view.h"
+#include "windowrect.h"
 
 namespace {
 
@@ -715,6 +716,12 @@ void TestShellIntegration(Harness& h) {
 }
 
 LRESULT CALLBACK HiddenHostProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) {
+    if (message >= tabbar_events::kSelect && message <= tabbar_events::kMenu) {
+        SetPropW(hwnd, L"67tTestEvent", reinterpret_cast<HANDLE>(static_cast<UINT_PTR>(message)));
+        SetPropW(hwnd, L"67tTestIndex", reinterpret_cast<HANDLE>(wParam + 1));
+        SetPropW(hwnd, L"67tTestTarget", reinterpret_cast<HANDLE>(lParam + 1));
+        return 0;
+    }
     return DefWindowProcW(hwnd, message, wParam, lParam);
 }
 
@@ -754,6 +761,61 @@ void TestStartupComponents(Harness& h) {
         h.check(elapsed < 500, L"startup: chrome construction under 500 ms",
                 std::to_wstring(elapsed) + L" ms");
         h.line(L"startup ms=" + std::to_wstring(elapsed));
+        const RECT work{-1920, -100, 0, 980};
+        RECT dropdown = windowrect::Quake(work, 1000, 400, 144);
+        h.check(dropdown.left == -1710 && dropdown.top == -100 &&
+                dropdown.right - dropdown.left == 1500 && dropdown.bottom - dropdown.top == 600,
+                L"quake: saved DIP size scales and stays centered on negative monitor");
+        dropdown = windowrect::Quake(work, 4000, 4000, 192);
+        h.check(EqualRect(&dropdown, &work), L"quake: saved size clamps to smaller monitor");
+        dropdown = windowrect::Quake(work, 0, 0, 96);
+        h.check(dropdown.left == work.left && dropdown.right == work.right && dropdown.bottom == 440,
+                L"quake: default size is top half of work area");
+
+        tabs.setFont(L"Segoe UI", 9);
+        tabs.setVertical(true);
+        const int row = tabs.preferredHeight(host);
+        const int sidebarWidth = theme::Scale(180, DpiOfWindow(host));
+        const int sidebarHeight = row * 8;
+        tabs.layout(0, 0, sidebarWidth, sidebarHeight);
+        std::vector<TabVisual> sidebarTabs(20);
+        for (auto& tab : sidebarTabs) tab.title = L"test shell";
+        tabs.setTabs(sidebarTabs, 0);
+        const auto click = [&](int x, int y) {
+            SendMessageW(tabs.hwnd(), WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(x, y));
+            SendMessageW(tabs.hwnd(), WM_LBUTTONUP, 0, MAKELPARAM(x, y));
+        };
+        const auto eventIs = [&](UINT event, int index) {
+            return reinterpret_cast<UINT_PTR>(GetPropW(host, L"67tTestEvent")) == event &&
+                reinterpret_cast<UINT_PTR>(GetPropW(host, L"67tTestIndex")) == static_cast<UINT_PTR>(index + 1);
+        };
+        click(sidebarWidth / 2, row * 2 + row / 2);
+        h.check(eventIs(tabbar_events::kSelect, 1), L"quake: vertical tabs select by row");
+        click(sidebarWidth - theme::Scale(15, DpiOfWindow(host)), row + row / 2);
+        h.check(eventIs(tabbar_events::kClose, 0), L"quake: vertical tab close button");
+        tabs.layout(0, 0, sidebarWidth + 50, sidebarHeight);
+        click(sidebarWidth + 50 - theme::Scale(15, DpiOfWindow(host)), row + row / 2);
+        h.check(eventIs(tabbar_events::kClose, 0), L"quake: sidebar resizing moves close hit area");
+        tabs.layout(0, 0, sidebarWidth, sidebarHeight);
+        SendMessageW(tabs.hwnd(), WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(sidebarWidth / 2, row + row / 2));
+        SendMessageW(tabs.hwnd(), WM_MOUSEMOVE, MK_LBUTTON, MAKELPARAM(sidebarWidth / 2, row * 3 + row / 2));
+        SendMessageW(tabs.hwnd(), WM_LBUTTONUP, 0, MAKELPARAM(sidebarWidth / 2, row * 3 + row / 2));
+        h.check(eventIs(tabbar_events::kReorder, 0) &&
+                reinterpret_cast<UINT_PTR>(GetPropW(host, L"67tTestTarget")) == 3,
+                L"quake: vertical drag reorders by row");
+        click(sidebarWidth / 2, sidebarHeight - row / 2);
+        h.check(eventIs(tabbar_events::kNew, 0), L"quake: sidebar plus stays fixed at bottom");
+        tabs.setTabs(sidebarTabs, 19);
+        click(sidebarWidth / 2, sidebarHeight - row - row / 2);
+        h.check(eventIs(tabbar_events::kSelect, 19), L"quake: sidebar scrolls active tab into view");
+        tabs.setVertical(false);
+        tabs.layout(0, 0, 1200, row);
+        tabs.setTabs(std::vector<TabVisual>(2), 0);
+        click(theme::Scale(60, DpiOfWindow(host)), row / 2);
+        h.check(eventIs(tabbar_events::kSelect, 0), L"quake: leaving sidebar restores horizontal tabs");
+        RemovePropW(host, L"67tTestEvent");
+        RemovePropW(host, L"67tTestIndex");
+        RemovePropW(host, L"67tTestTarget");
         const int columns = view.columns();
         const int rows = view.rows();
         // Model the transient minimized rectangle without showing a window.

@@ -14,6 +14,9 @@ struct Settings {
     int scrollback = 10000;
     bool cursorBlink = true;
     bool minimizeToTray = false;
+    int quakeWidth = 0;  // DIPs; zero uses full monitor width.
+    int quakeHeight = 0; // DIPs; zero uses half the work area.
+    int quakeSidebarWidth = 180;
     RECT window{};
     bool hasWindow = false;
     bool maximized = false;

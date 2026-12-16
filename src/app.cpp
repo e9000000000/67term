@@ -27,6 +27,7 @@ constexpr wchar_t kAppName[] = L"67t";
 constexpr int kDefaultFontSize = 16;
 constexpr UINT kTrayMessage = WM_APP + 100;
 constexpr int kQuakeHotkey = 1;
+constexpr UINT_PTR kQuakeAnimationTimer = 0x67;
 const UINT kTaskbarCreated = RegisterWindowMessageW(L"TaskbarCreated");
 
 void EnableDarkTitleBar(HWND hwnd) {
@@ -836,14 +837,19 @@ void App::placeQuake() {
     MONITORINFO info{sizeof(info)};
     if (GetMonitorInfoW(MonitorFromPoint(cursor, MONITOR_DEFAULTTONEAREST), &info)) {
         const RECT& work = info.rcWork;
-        SetWindowPos(hwnd_, HWND_TOP, work.left, work.top, work.right - work.left,
-                     (work.bottom - work.top) / 2, SWP_FRAMECHANGED | SWP_NOACTIVATE);
+        quakeRect_ = windowrect::Quake(work, settings_.quakeWidth, settings_.quakeHeight, DpiOfWindow(hwnd_));
+        SetWindowPos(hwnd_, HWND_TOP, quakeRect_.left, quakeRect_.top,
+                     quakeRect_.right - quakeRect_.left, quakeRect_.bottom - quakeRect_.top,
+                     SWP_FRAMECHANGED | SWP_NOACTIVATE);
     }
 }
 
 void App::toggleQuake() {
     if (quake_) {
+        finishQuakeAnimation();
+        saveQuakeSize();
         quake_ = false;
+        tabBar_.setVertical(false);
         ShowWindow(hwnd_, SW_HIDE);
         SetWindowLongPtrW(hwnd_, GWL_STYLE, quakeStyle_);
         SetWindowPlacement(hwnd_, &quakePlacement_);
@@ -866,32 +872,79 @@ void App::toggleQuake() {
     ShowWindow(hwnd_, SW_HIDE);
     quake_ = true;
     SetWindowLongPtrW(hwnd_, GWL_STYLE,
-                      (quakeStyle_ & ~WS_OVERLAPPEDWINDOW & ~WS_VISIBLE) | WS_POPUP);
-    ShowWindow(tabBar_.hwnd(), SW_HIDE);
+                      (quakeStyle_ & ~WS_OVERLAPPEDWINDOW & ~WS_VISIBLE) | WS_POPUP | WS_THICKFRAME);
+    tabBar_.setVertical(true);
+    ShowWindow(tabBar_.hwnd(), SW_SHOW);
     summonQuake();
 }
 
 void App::summonQuake() {
+    const bool visible = IsWindowVisible(hwnd_) && !IsIconic(hwnd_);
     if (IsIconic(hwnd_)) ShowWindow(hwnd_, SW_RESTORE);
-    placeQuake();
+    if (!quakeAnimating_) placeQuake();
     layout();
-    BOOL animations = TRUE;
-    SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &animations, 0);
-    if (!animations || !AnimateWindow(hwnd_, 200, AW_SLIDE | AW_VER_POSITIVE | AW_ACTIVATE)) {
-        ShowWindow(hwnd_, SW_SHOW);
-    }
+    if (!visible || quakeAnimating_) animateQuake(true);
     removeTrayIcon();
     SetForegroundWindow(hwnd_);
     if (TermTab* tab = activeTab()) tab->view->focus();
 }
 
 void App::hideQuake() {
+    animateQuake(false);
+}
+
+void App::animateQuake(bool show) {
+    if (!quakeAnimating_) quakeVisible_ = IsWindowVisible(hwnd_) ? 1.0 : 0.0;
+    quakeShowing_ = show;
+    quakeAnimationFrom_ = quakeVisible_;
+    quakeAnimationStart_ = GetTickCount64();
+    quakeAnimating_ = true;
     BOOL animations = TRUE;
     SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &animations, 0);
-    if (!animations || !AnimateWindow(hwnd_, 200, AW_SLIDE | AW_VER_NEGATIVE | AW_HIDE)) {
-        ShowWindow(hwnd_, SW_HIDE);
+    if (!animations || !SetTimer(hwnd_, kQuakeAnimationTimer, 10, nullptr)) {
+        finishQuakeAnimation();
+        return;
     }
-    addTrayIcon();
+    stepQuakeAnimation();
+    if (show) ShowWindow(hwnd_, SW_SHOW);
+}
+
+void App::stepQuakeAnimation() {
+    if (!quakeAnimating_) return;
+    const double progress = std::min(1.0, static_cast<double>(GetTickCount64() - quakeAnimationStart_) /
+                                         theme::kQuakeAnimationMs);
+    const double eased = 1.0 - (1.0 - progress) * (1.0 - progress);
+    quakeVisible_ = quakeAnimationFrom_ + ((quakeShowing_ ? 1.0 : 0.0) - quakeAnimationFrom_) * eased;
+    const int height = quakeRect_.bottom - quakeRect_.top;
+    const int hidden = static_cast<int>(height * (1.0 - quakeVisible_));
+    // Clip to this monitor's top so the slide never spills onto a monitor above it.
+    HRGN region = CreateRectRgn(0, hidden, quakeRect_.right - quakeRect_.left, height);
+    if (region && !SetWindowRgn(hwnd_, region, FALSE)) DeleteObject(region);
+    SetWindowPos(hwnd_, nullptr, quakeRect_.left, quakeRect_.top - hidden, 0, 0,
+                 SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+    if (progress >= 1.0) finishQuakeAnimation();
+}
+
+void App::finishQuakeAnimation() {
+    if (!quakeAnimating_) return;
+    KillTimer(hwnd_, kQuakeAnimationTimer);
+    quakeAnimating_ = false;
+    quakeVisible_ = quakeShowing_ ? 1.0 : 0.0;
+    if (!quakeShowing_) ShowWindow(hwnd_, SW_HIDE);
+    SetWindowRgn(hwnd_, nullptr, TRUE);
+    SetWindowPos(hwnd_, nullptr, quakeRect_.left, quakeRect_.top, 0, 0,
+                 SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+    if (quakeShowing_) ShowWindow(hwnd_, SW_SHOW);
+    else addTrayIcon();
+}
+
+void App::saveQuakeSize() {
+    if (!quake_ || quakeAnimating_ || IsIconic(hwnd_)) return;
+    RECT rect{};
+    GetWindowRect(hwnd_, &rect);
+    settings_.quakeWidth = MulDiv(rect.right - rect.left, 96, static_cast<int>(dpi_));
+    settings_.quakeHeight = MulDiv(rect.bottom - rect.top, 96, static_cast<int>(dpi_));
+    SaveSettings(settings_);
 }
 
 void App::toggleFullscreen() {
@@ -1146,10 +1199,19 @@ void App::layout() {
     }
     dpi_ = DpiOfWindow(hwnd_);
     const int tabHeight = quake_ ? 0 : tabBar_.preferredHeight(hwnd_);
-    const int contentTop = tabHeight;
-    const int contentHeight = std::max(0, height - contentTop);
+    const int border = quake_ ? theme::Scale(theme::kQuakeResizeBorder, dpi_) : 0;
+    const int contentTop = tabHeight + border;
+    const int contentHeight = std::max(0, height - contentTop - border);
+    const int sidebar = quake_ ? std::clamp(theme::Scale(settings_.quakeSidebarWidth, dpi_),
+        theme::Scale(theme::kQuakeSidebarMin, dpi_),
+        std::max(theme::Scale(theme::kQuakeSidebarMin, dpi_),
+                 width - theme::Scale(theme::kQuakeTerminalMin, dpi_) - border * 2)) : 0;
+    const int divider = quake_ ? theme::Scale(theme::kQuakeSplitter, dpi_) : 0;
+    const int contentLeft = border + sidebar + divider;
+    quakeDivider_ = {border + sidebar, border, contentLeft, height - border};
 
-    tabBar_.layout(0, 0, width, tabHeight);
+    if (quake_) tabBar_.layout(border, border, sidebar, contentHeight);
+    else tabBar_.layout(0, 0, width, tabHeight);
     menuBar_.layout(0, 0, 0, 0);
 
     for (size_t i = 0; i < tabs_.size(); ++i) {
@@ -1157,9 +1219,10 @@ void App::layout() {
         if (!tab.view->hwnd()) {
             continue;
         }
-        tab.view->layout(0, contentTop, width, contentHeight);
+        tab.view->layout(contentLeft, contentTop, std::max(0, width - contentLeft - border), contentHeight);
         tab.view->show(static_cast<int>(i) == active_);
     }
+    InvalidateRect(hwnd_, nullptr, FALSE);
 }
 
 void App::updateTabBar() {
@@ -1284,10 +1347,74 @@ LRESULT App::handleMessage(UINT message, WPARAM wParam, LPARAM lParam) {
                 return wParam == kQuakeHotkey + key;
             })) {
             if (!quake_) toggleQuake();
+            else if (quakeAnimating_) {
+                if (quakeShowing_) hideQuake();
+                else summonQuake();
+            }
             else if (IsWindowVisible(hwnd_) && !IsIconic(hwnd_) && GetForegroundWindow() == hwnd_)
                 hideQuake();
             else summonQuake();
             return 0;
+        }
+        break;
+    case WM_TIMER:
+        if (wParam == kQuakeAnimationTimer) {
+            stepQuakeAnimation();
+            return 0;
+        }
+        break;
+    case WM_SETCURSOR:
+        if (quake_ && LOWORD(lParam) == HTCLIENT) {
+            POINT point{};
+            GetCursorPos(&point);
+            ScreenToClient(hwnd_, &point);
+            if (PtInRect(&quakeDivider_, point)) {
+                SetCursor(LoadCursorW(nullptr, IDC_SIZEWE));
+                return TRUE;
+            }
+        }
+        break;
+    case WM_LBUTTONDOWN:
+        if (quake_) {
+            POINT point{GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
+            if (PtInRect(&quakeDivider_, point)) {
+                quakeDividerDrag_ = true;
+                SetCapture(hwnd_);
+                return 0;
+            }
+        }
+        break;
+    case WM_MOUSEMOVE:
+        if (quakeDividerDrag_) {
+            settings_.quakeSidebarWidth = std::clamp(
+                MulDiv(GET_X_LPARAM(lParam), 96, static_cast<int>(dpi_)) - theme::kQuakeResizeBorder,
+                theme::kQuakeSidebarMin, theme::kQuakeSidebarMax);
+            layout();
+            return 0;
+        }
+        break;
+    case WM_LBUTTONUP:
+        if (quakeDividerDrag_) {
+            quakeDividerDrag_ = false;
+            ReleaseCapture();
+            SaveSettings(settings_);
+            return 0;
+        }
+        break;
+    case WM_CAPTURECHANGED:
+        if (quakeDividerDrag_) {
+            quakeDividerDrag_ = false;
+            SaveSettings(settings_);
+        }
+        break;
+    case WM_ENTERSIZEMOVE:
+        if (quake_) finishQuakeAnimation();
+        break;
+    case WM_SIZING:
+        if (quake_) {
+            auto* rect = reinterpret_cast<RECT*>(lParam);
+            rect->top = quakeRect_.top;
+            return TRUE;
         }
         break;
     case kTrayMessage:
@@ -1331,7 +1458,22 @@ LRESULT App::handleMessage(UINT message, WPARAM wParam, LPARAM lParam) {
         }
         break;
     case WM_NCHITTEST: {
-        if (quake_) return HTCLIENT;
+        if (quake_) {
+            RECT rect{};
+            GetWindowRect(hwnd_, &rect);
+            const int edge = theme::Scale(theme::kQuakeResizeBorder, dpi_);
+            const int x = GET_X_LPARAM(lParam);
+            const int y = GET_Y_LPARAM(lParam);
+            const bool left = x < rect.left + edge;
+            const bool right = x >= rect.right - edge;
+            const bool bottom = y >= rect.bottom - edge;
+            if (bottom && left) return HTBOTTOMLEFT;
+            if (bottom && right) return HTBOTTOMRIGHT;
+            if (bottom) return HTBOTTOM;
+            if (left) return HTLEFT;
+            if (right) return HTRIGHT;
+            return HTCLIENT;
+        }
         POINT client{GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
         ScreenToClient(hwnd_, &client);
         const int titleBottom = tabBar_.preferredHeight(hwnd_);
@@ -1382,17 +1524,23 @@ LRESULT App::handleMessage(UINT message, WPARAM wParam, LPARAM lParam) {
         }
         return 0;
     case WM_EXITSIZEMOVE:
-        if (!fullscreen_) {
+        if (quake_) {
+            saveQuakeSize();
+            placeQuake();
+        } else if (!fullscreen_) {
             saveWindowPlacement();
         }
         return 0;
     case WM_DISPLAYCHANGE:
-        if (quake_) placeQuake();
+        if (quake_) {
+            finishQuakeAnimation();
+            placeQuake();
+        }
         return 0;
     case WM_GETMINMAXINFO: {
         auto* info = reinterpret_cast<MINMAXINFO*>(lParam);
-        info->ptMinTrackSize.x = theme::Scale(560, dpi_);
-        info->ptMinTrackSize.y = theme::Scale(340, dpi_);
+        info->ptMinTrackSize.x = theme::Scale(theme::kQuakeMinWidth, dpi_);
+        info->ptMinTrackSize.y = theme::Scale(quake_ ? theme::kQuakeMinHeight : 340, dpi_);
         return 0;
     }
     case WM_DPICHANGED: {
@@ -1458,6 +1606,10 @@ LRESULT App::handleMessage(UINT message, WPARAM wParam, LPARAM lParam) {
         if (closing_) {
             return 0;
         }
+        if (quake_) {
+            finishQuakeAnimation();
+            saveQuakeSize();
+        }
         if (!fullscreen_) {
             saveWindowPlacement();
         } else {
@@ -1467,6 +1619,7 @@ LRESULT App::handleMessage(UINT message, WPARAM wParam, LPARAM lParam) {
         DestroyWindow(hwnd_);
         return 0;
     case WM_DESTROY:
+        KillTimer(hwnd_, kQuakeAnimationTimer);
         for (UINT key : quakeKeys_) UnregisterHotKey(hwnd_, kQuakeHotkey + static_cast<int>(key));
         removeTrayIcon();
         closeAllTabs();

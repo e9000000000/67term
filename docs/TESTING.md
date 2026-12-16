@@ -73,19 +73,26 @@ Reference numbers (this machine, release build):
   and `Ctrl+Shift+R` retries it.
 - Quake Mode: with 67t running, press Win+backtick from another application.
   The current 67t window slides down into the top half of the mouse's monitor,
-  without title/tab chrome. Press again while focused to hide it; press again
+  with a left tab sidebar. Press again while focused to hide it; press again
   to restore the same session. With another app focused, the shortcut summons
   67t instead of hiding it. Check a second monitor and mixed DPI, minimize/hide,
   tray restore, disabled Windows animations, and display disconnection. F11
   restores the original window size, position, maximized state and tabs. Normal
   window placement must survive closing in Quake Mode. View > Quake Mode also
-  toggles the mode; the terminal context menu offers it while chrome is hidden.
+  toggles the mode; the terminal context menu also offers it.
   If Windows Terminal owns Win+backtick, this menu action explains the conflict;
   close the conflicting app and retry. Closing the final tab still exits 67t.
   Repeat with English and Russian keyboard layouts. Win+the physical grave key
   must not type text into the shell; holding it must toggle only once, and plain
   grave without Win must still type normally. With a global shortcut conflict,
   the shortcut still works locally inside the focused 67t window.
+  Drag the bottom and side edges to resize the dropdown; it stays anchored at
+  the top and centers horizontally after resizing. Drag the divider to the right
+  of the tab sidebar to change its width. Hide/show and restart 67t: both sizes
+  must persist independently of normal window placement. Show and hide each take
+  200 ms; rapidly toggling midway reverses the animation without typing into
+  the shell. Disabled Windows animations switch instantly. Check tab selection,
+  close buttons, plus, scrolling long tab lists and vertical drag reordering.
 - Resize the window and run `mode con` / `$Host.UI.RawUI.WindowSize`; check the
   reported size.
 - Run a mouse-aware program if available (`more`, `vim`), verify clicks/wheel.

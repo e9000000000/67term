@@ -115,6 +115,17 @@ void TabBar::layout(int x, int y, int width, int height) {
     }
 }
 
+void TabBar::setVertical(bool vertical) {
+    if (vertical_ == vertical) return;
+    vertical_ = vertical;
+    scrollX_ = 0;
+    dragging_ = false;
+    dragIndex_ = -1;
+    if (GetCapture() == hwnd_) ReleaseCapture();
+    ensureActiveVisible();
+    invalidate();
+}
+
 int TabBar::preferredHeight(HWND reference) const {
     return theme::Scale(std::max(theme::kTabHeight, fontSize_ + 19), DpiOfWindow(reference));
 }
@@ -132,6 +143,7 @@ void TabBar::notify(UINT message, WPARAM wParam, LPARAM lParam) {
 }
 
 int TabBar::hitTest(int x, int y) const {
+    if (pointIn(menuRect_, x, y) || pointIn(plusRect_, x, y)) return -1;
     for (size_t i = 0; i < tabRects_.size(); ++i) {
         if (pointIn(tabRects_[i], x, y)) {
             return static_cast<int>(i);
@@ -142,7 +154,8 @@ int TabBar::hitTest(int x, int y) const {
 
 int TabBar::dropIndexFromPoint(int x) const {
     for (size_t i = 0; i < tabRects_.size(); ++i) {
-        const int center = (tabRects_[i].left + tabRects_[i].right) / 2;
+        const int center = vertical_ ? (tabRects_[i].top + tabRects_[i].bottom) / 2 :
+                                      (tabRects_[i].left + tabRects_[i].right) / 2;
         if (x < center) {
             return static_cast<int>(i);
         }
@@ -169,6 +182,21 @@ void TabBar::computeLayout() {
     const int burgerWidth = theme::Scale(32, dpi_);
     const int plusWidth = theme::Scale(34, dpi_);
     const int count = static_cast<int>(tabs_.size());
+    if (vertical_) {
+        const int row = preferredHeight(hwnd_);
+        const int viewport = std::max(0, height - row * 2);
+        scrollX_ = std::clamp(scrollX_, 0, std::max(0, count * row - viewport));
+        menuRect_ = {0, 0, width, row};
+        plusRect_ = {0, height - row, width, height};
+        int y = row - scrollX_;
+        for (int i = 0; i < count; ++i) {
+            tabRects_.push_back(RECT{0, y, width, y + row});
+            closeRects_.push_back(RECT{width - theme::Scale(28, dpi_), y + theme::Scale(2, dpi_),
+                                      width - theme::Scale(2, dpi_), y + row - theme::Scale(2, dpi_)});
+            y += row;
+        }
+        return;
+    }
     const int available = std::max(1, width - burgerWidth - plusWidth);
     int tabWidth = 0;
     if (count > 0) {
@@ -216,6 +244,14 @@ void TabBar::ensureActiveVisible() {
         return;
     }
     const int width = client.right - client.left;
+    if (vertical_) {
+        const int row = preferredHeight(hwnd_);
+        const RECT& rect = tabRects_[active_];
+        if (rect.top < row) scrollX_ += rect.top - row;
+        else if (rect.bottom > client.bottom - row) scrollX_ += rect.bottom - (client.bottom - row);
+        computeLayout();
+        return;
+    }
     const int leftEdge = theme::Scale(32, dpi_);
     const int rightEdge = width - theme::Scale(34, dpi_);
     const RECT& rect = tabRects_[active_];
@@ -284,7 +320,8 @@ void TabBar::paint(HDC target) {
     const int viewportLeft = theme::Scale(32, dpi_);
     const int viewportRight = width - theme::Scale(34, dpi_);
     const int savedClip = SaveDC(dc);
-    IntersectClipRect(dc, viewportLeft, 0, viewportRight, height);
+    if (vertical_) IntersectClipRect(dc, 0, preferredHeight(hwnd_), width, height - preferredHeight(hwnd_));
+    else IntersectClipRect(dc, viewportLeft, 0, viewportRight, height);
     for (size_t i = 0; i < tabs_.size(); ++i) {
         const RECT& rect = tabRects_[i];
         if (rect.right < 0 || rect.left > width) {
@@ -339,6 +376,11 @@ void TabBar::paint(HDC target) {
             lineX = tabRects_[dropIndex_].left - theme::Scale(2, dpi_);
         }
         RECT marker{lineX, theme::Scale(4, dpi_), lineX + theme::Scale(2, dpi_), height - theme::Scale(4, dpi_)};
+        if (vertical_) {
+            const int y = dropIndex_ >= static_cast<int>(tabRects_.size()) ?
+                tabRects_.back().bottom : tabRects_[static_cast<size_t>(std::max(0, dropIndex_))].top;
+            marker = {theme::Scale(4, dpi_), y, width - theme::Scale(4, dpi_), y + theme::Scale(2, dpi_)};
+        }
         FillRectColor(dc, marker, theme::kAccent);
     }
     RestoreDC(dc, savedClip);
@@ -399,6 +441,7 @@ LRESULT TabBar::handleMessage(UINT message, WPARAM wParam, LPARAM lParam) {
     case WM_ERASEBKGND:
         return 1;
     case WM_SIZE:
+        ensureActiveVisible();
         computeLayout();
         invalidate();
         return 0;
@@ -406,6 +449,7 @@ LRESULT TabBar::handleMessage(UINT message, WPARAM wParam, LPARAM lParam) {
         POINT point{GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
         ScreenToClient(hwnd_, &point);
         computeLayout();
+        if (vertical_) return HTCLIENT;
         if (hitTest(point.x, point.y) >= 0 ||
             pointIn(plusRect_, point.x, point.y) ||
             pointIn(menuRect_, point.x, point.y)) {
@@ -429,7 +473,7 @@ LRESULT TabBar::handleMessage(UINT message, WPARAM wParam, LPARAM lParam) {
                 dragging_ = true;
             }
             if (dragging_) {
-                const int drop = dropIndexFromPoint(x);
+                const int drop = dropIndexFromPoint(vertical_ ? y : x);
                 if (drop != dropIndex_) {
                     dropIndex_ = drop;
                     invalidate();
