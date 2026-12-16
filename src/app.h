@@ -71,6 +71,7 @@ private:
     void summonQuake();
     void placeQuake();
     void hideQuake();
+    void registerQuakeHotkeys();
     void applyFontSize(int size);
     void applyScrollback(int lines);
     void applyCursorBlink(bool enabled);
@@ -109,6 +110,7 @@ private:
     bool fullscreen_ = false;
     bool quake_ = false;
     bool quakeHotkey_ = false;
+    std::vector<UINT> quakeKeys_;
     WINDOWPLACEMENT quakePlacement_{sizeof(WINDOWPLACEMENT)};
     LONG_PTR quakeStyle_ = 0;
     bool sessionReady_ = false;

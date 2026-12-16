@@ -9,6 +9,7 @@
 #include "headless.h"
 
 #include "cli.h"
+#include "accel.h"
 #include "defterm.h"
 #include "input.h"
 #include "menubar.h"
@@ -315,6 +316,19 @@ void TestScreen(Harness& h) {
 }
 
 void TestInput(Harness& h) {
+    QuakeKeyFilter quake;
+    bool summon = false;
+    const LPARAM grave = 0x29LL << 16;
+    h.check(!quake.consume(WM_KEYDOWN, grave, false, false, summon),
+            L"quake: plain grave remains terminal input");
+    h.check(quake.consume(WM_KEYDOWN, grave, true, false, summon) && summon,
+            L"quake: Win+physical grave consumed before text translation");
+    h.check(quake.consume(WM_KEYDOWN, grave | (1LL << 30), true, false, summon) && !summon,
+            L"quake: held shortcut does not toggle repeatedly");
+    h.check(quake.consume(WM_KEYUP, grave, false, false, summon) && !summon,
+            L"quake: release consumed even after Win is released");
+    h.check(!quake.consume(WM_KEYDOWN, grave, true, true, summon),
+            L"quake: additional modifiers preserve other shortcuts");
     input::KeyEvent event;
     event.key = VK_UP;
     std::string sequence;

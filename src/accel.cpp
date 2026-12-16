@@ -2,6 +2,22 @@
 
 #include "commands.h"
 
+bool QuakeKeyFilter::consume(UINT message, LPARAM keyData, bool win,
+                            bool otherModifiers, bool& summon) {
+    summon = false;
+    if (((keyData >> 16) & 0x1ff) != 0x29) return false;
+    if (message == WM_KEYUP || message == WM_SYSKEYUP) {
+        const bool consumed = held_;
+        held_ = false;
+        return consumed;
+    }
+    if ((message != WM_KEYDOWN && message != WM_SYSKEYDOWN) || !win || otherModifiers)
+        return false;
+    held_ = true;
+    summon = !(keyData & (1LL << 30));
+    return true;
+}
+
 HACCEL CreateAppAccelerators() {
     ACCEL accels[] = {
         {FVIRTKEY | FCONTROL | FSHIFT, 'T', kCmdNewTab},

@@ -82,6 +82,10 @@ Reference numbers (this machine, release build):
   toggles the mode; the terminal context menu offers it while chrome is hidden.
   If Windows Terminal owns Win+backtick, this menu action explains the conflict;
   close the conflicting app and retry. Closing the final tab still exits 67t.
+  Repeat with English and Russian keyboard layouts. Win+the physical grave key
+  must not type text into the shell; holding it must toggle only once, and plain
+  grave without Win must still type normally. With a global shortcut conflict,
+  the shortcut still works locally inside the focused 67t window.
 - Resize the window and run `mode con` / `$Host.UI.RawUI.WindowSize`; check the
   reported size.
 - Run a mouse-aware program if available (`more`, `vim`), verify clicks/wheel.

@@ -202,13 +202,29 @@ bool App::create(const LaunchOptions& options, std::unique_ptr<PtyHandoff> hando
         tab->view->focus();
     }
     sessionReady_ = true;
-    quakeHotkey_ = RegisterHotKey(hwnd_, kQuakeHotkey, MOD_WIN | MOD_NOREPEAT, VK_OEM_3) != FALSE;
+    registerQuakeHotkeys();
     return true;
 }
 
 int App::run() {
     MSG message{};
+    QuakeKeyFilter quakeKeys;
     while (GetMessageW(&message, nullptr, 0, 0) > 0) {
+        // Handle the physical grave key before TranslateMessage can turn it into
+        // shell text, even when another app owns the global shortcut.
+        const bool win = (GetKeyState(VK_LWIN) & 0x8000) != 0 ||
+                         (GetKeyState(VK_RWIN) & 0x8000) != 0;
+        const bool otherModifiers = (GetKeyState(VK_CONTROL) & 0x8000) ||
+                                    (GetKeyState(VK_MENU) & 0x8000) ||
+                                    (GetKeyState(VK_SHIFT) & 0x8000);
+        bool summon = false;
+        if (quakeKeys.consume(message.message, message.lParam, win, otherModifiers, summon)) {
+            if (summon) {
+                PostMessageW(hwnd_, WM_HOTKEY, kQuakeHotkey, 0);
+            }
+            continue;
+        }
+        if (message.message == WM_INPUTLANGCHANGE) registerQuakeHotkeys();
         if (accel_ && TranslateAcceleratorW(hwnd_, accel_, &message)) {
             continue;
         }
@@ -671,8 +687,7 @@ void App::onCommand(UINT id) {
         break;
     case kCmdToggleQuake:
         if (!quakeHotkey_) {
-            quakeHotkey_ = RegisterHotKey(hwnd_, kQuakeHotkey, MOD_WIN | MOD_NOREPEAT,
-                                           VK_OEM_3) != FALSE;
+            registerQuakeHotkeys();
             if (!quakeHotkey_) {
                 MessageBoxW(hwnd_, L"Win+` is already registered by another application. "
                     L"Disable Windows Terminal's Quake shortcut or close the application "
@@ -795,6 +810,24 @@ void App::applyCursorBlink(bool enabled) {
     settings_.cursorBlink = enabled;
     applySettingsToAllViews();
     SaveSettings(settings_);
+}
+
+void App::registerQuakeHotkeys() {
+    for (UINT key : quakeKeys_) UnregisterHotKey(hwnd_, kQuakeHotkey + static_cast<int>(key));
+    quakeKeys_.clear();
+    std::vector<UINT> keys{VK_OEM_3};
+    const int count = GetKeyboardLayoutList(0, nullptr);
+    std::vector<HKL> layouts(static_cast<size_t>(std::max(0, count)));
+    const int loaded = count > 0 ? GetKeyboardLayoutList(count, layouts.data()) : 0;
+    for (int i = 0; i < loaded; ++i) {
+        const UINT key = MapVirtualKeyExW(0x29, MAPVK_VSC_TO_VK_EX, layouts[static_cast<size_t>(i)]);
+        if (key && std::find(keys.begin(), keys.end(), key) == keys.end()) keys.push_back(key);
+    }
+    for (UINT key : keys) {
+        if (RegisterHotKey(hwnd_, kQuakeHotkey + static_cast<int>(key),
+                            MOD_WIN | MOD_NOREPEAT, key)) quakeKeys_.push_back(key);
+    }
+    quakeHotkey_ = !quakeKeys_.empty();
 }
 
 void App::placeQuake() {
@@ -1246,7 +1279,10 @@ LRESULT App::handleMessage(UINT message, WPARAM wParam, LPARAM lParam) {
 
     switch (message) {
     case WM_HOTKEY:
-        if (wParam == kQuakeHotkey) {
+        if (wParam == kQuakeHotkey ||
+            std::any_of(quakeKeys_.begin(), quakeKeys_.end(), [wParam](UINT key) {
+                return wParam == kQuakeHotkey + key;
+            })) {
             if (!quake_) toggleQuake();
             else if (IsWindowVisible(hwnd_) && !IsIconic(hwnd_) && GetForegroundWindow() == hwnd_)
                 hideQuake();
@@ -1431,7 +1467,7 @@ LRESULT App::handleMessage(UINT message, WPARAM wParam, LPARAM lParam) {
         DestroyWindow(hwnd_);
         return 0;
     case WM_DESTROY:
-        if (quakeHotkey_) UnregisterHotKey(hwnd_, kQuakeHotkey);
+        for (UINT key : quakeKeys_) UnregisterHotKey(hwnd_, kQuakeHotkey + static_cast<int>(key));
         removeTrayIcon();
         closeAllTabs();
         if (accel_) {
