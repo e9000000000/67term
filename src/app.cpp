@@ -26,6 +26,7 @@ constexpr wchar_t kMainClass[] = L"67tMainWindow";
 constexpr wchar_t kAppName[] = L"67t";
 constexpr int kDefaultFontSize = 16;
 constexpr UINT kTrayMessage = WM_APP + 100;
+constexpr int kQuakeHotkey = 1;
 const UINT kTaskbarCreated = RegisterWindowMessageW(L"TaskbarCreated");
 
 void EnableDarkTitleBar(HWND hwnd) {
@@ -201,6 +202,7 @@ bool App::create(const LaunchOptions& options, std::unique_ptr<PtyHandoff> hando
         tab->view->focus();
     }
     sessionReady_ = true;
+    quakeHotkey_ = RegisterHotKey(hwnd_, kQuakeHotkey, MOD_WIN | MOD_NOREPEAT, VK_OEM_3) != FALSE;
     return true;
 }
 
@@ -324,6 +326,10 @@ void App::openTabFromRequest(const std::wstring& workingDirectory, const std::ws
         cwd = defaultWorkingDirectory();
     }
     addTab(cwd, nullptr, shell);
+    if (quake_) {
+        summonQuake();
+        return;
+    }
     if (IsIconic(hwnd_)) {
         ShowWindow(hwnd_, SW_RESTORE);
     }
@@ -534,6 +540,7 @@ void App::showBurgerMenu(int section) {
         add(kCmdUiFont, L"Interface Font...", L"Ctrl+Shift+U", true);
         separator();
         add(kCmdToggleFullscreen, L"Full Screen", L"F11", true, state.fullscreen);
+        add(kCmdToggleQuake, L"Quake Mode", L"Win+`", true, quake_);
         add(kCmdToggleMinimizeToTray, L"Minimize to Tray", L"", true,
             settings_.minimizeToTray);
         add(kCmdToggleCursorBlink, L"Blinking Cursor", L"", true, state.cursorBlink);
@@ -656,7 +663,24 @@ void App::onCommand(UINT id) {
         applyFontSize(kDefaultFontSize);
         break;
     case kCmdToggleFullscreen:
+        if (quake_) {
+            toggleQuake();
+            break;
+        }
         toggleFullscreen();
+        break;
+    case kCmdToggleQuake:
+        if (!quakeHotkey_) {
+            quakeHotkey_ = RegisterHotKey(hwnd_, kQuakeHotkey, MOD_WIN | MOD_NOREPEAT,
+                                           VK_OEM_3) != FALSE;
+            if (!quakeHotkey_) {
+                MessageBoxW(hwnd_, L"Win+` is already registered by another application. "
+                    L"Disable Windows Terminal's Quake shortcut or close the application "
+                    L"using it, then try again.", L"67t - Quake Mode", MB_OK | MB_ICONWARNING);
+                break;
+            }
+        }
+        toggleQuake();
         break;
     case kCmdToggleCursorBlink:
         applyCursorBlink(!settings_.cursorBlink);
@@ -773,6 +797,70 @@ void App::applyCursorBlink(bool enabled) {
     SaveSettings(settings_);
 }
 
+void App::placeQuake() {
+    POINT cursor{};
+    GetCursorPos(&cursor);
+    MONITORINFO info{sizeof(info)};
+    if (GetMonitorInfoW(MonitorFromPoint(cursor, MONITOR_DEFAULTTONEAREST), &info)) {
+        const RECT& work = info.rcWork;
+        SetWindowPos(hwnd_, HWND_TOP, work.left, work.top, work.right - work.left,
+                     (work.bottom - work.top) / 2, SWP_FRAMECHANGED | SWP_NOACTIVATE);
+    }
+}
+
+void App::toggleQuake() {
+    if (quake_) {
+        quake_ = false;
+        ShowWindow(hwnd_, SW_HIDE);
+        SetWindowLongPtrW(hwnd_, GWL_STYLE, quakeStyle_);
+        SetWindowPlacement(hwnd_, &quakePlacement_);
+        SetWindowPos(hwnd_, nullptr, 0, 0, 0, 0,
+                     SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED);
+        ShowWindow(tabBar_.hwnd(), SW_SHOW);
+        ShowWindow(hwnd_, quakePlacement_.showCmd == SW_SHOWMAXIMIZED ? SW_MAXIMIZE : SW_SHOW);
+        removeTrayIcon();
+        layout();
+        SetForegroundWindow(hwnd_);
+        return;
+    }
+    if (fullscreen_) toggleFullscreen();
+    quakePlacement_.length = sizeof(quakePlacement_);
+    GetWindowPlacement(hwnd_, &quakePlacement_);
+    quakeStyle_ = GetWindowLongPtrW(hwnd_, GWL_STYLE);
+    saveWindowPlacement();
+    ShowWindow(hwnd_, SW_HIDE);
+    ShowWindow(hwnd_, SW_RESTORE);
+    ShowWindow(hwnd_, SW_HIDE);
+    quake_ = true;
+    SetWindowLongPtrW(hwnd_, GWL_STYLE,
+                      (quakeStyle_ & ~WS_OVERLAPPEDWINDOW & ~WS_VISIBLE) | WS_POPUP);
+    ShowWindow(tabBar_.hwnd(), SW_HIDE);
+    summonQuake();
+}
+
+void App::summonQuake() {
+    if (IsIconic(hwnd_)) ShowWindow(hwnd_, SW_RESTORE);
+    placeQuake();
+    layout();
+    BOOL animations = TRUE;
+    SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &animations, 0);
+    if (!animations || !AnimateWindow(hwnd_, 200, AW_SLIDE | AW_VER_POSITIVE | AW_ACTIVATE)) {
+        ShowWindow(hwnd_, SW_SHOW);
+    }
+    removeTrayIcon();
+    SetForegroundWindow(hwnd_);
+    if (TermTab* tab = activeTab()) tab->view->focus();
+}
+
+void App::hideQuake() {
+    BOOL animations = TRUE;
+    SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &animations, 0);
+    if (!animations || !AnimateWindow(hwnd_, 200, AW_SLIDE | AW_VER_NEGATIVE | AW_HIDE)) {
+        ShowWindow(hwnd_, SW_HIDE);
+    }
+    addTrayIcon();
+}
+
 void App::toggleFullscreen() {
     if (!fullscreen_) {
         savedStyle_ = GetWindowLongPtrW(hwnd_, GWL_STYLE);
@@ -831,11 +919,16 @@ void App::removeTrayIcon() {
 }
 
 void App::restoreFromTray() {
+    if (quake_) {
+        summonQuake();
+        return;
+    }
     ShowWindow(hwnd_, SW_RESTORE);
     SetForegroundWindow(hwnd_);
 }
 
 void App::saveWindowPlacement() {
+    if (quake_) return;
     WINDOWPLACEMENT placement{};
     placement.length = sizeof(placement);
     if (GetWindowPlacement(hwnd_, &placement)) {
@@ -927,7 +1020,8 @@ void App::showAbout() {
         L"Ctrl+Shift+W  close tab\n"
         L"Ctrl+Shift+C/V  copy / paste\n"
         L"Ctrl+Shift+R  restart shell\n"
-        L"F11  full screen";
+        L"Win+`  show / hide Quake Mode\n"
+        L"F11  full screen / leave Quake Mode";
     MessageBoxW(hwnd_, message.c_str(), L"About 67t", MB_OK | MB_ICONINFORMATION);
 }
 
@@ -959,6 +1053,7 @@ void App::showViewContextMenu(HWND view, POINT screenPoint) {
     items.push_back(MakeSeparator());
     items.push_back(MakeMenuItem(kCmdClearScrollback, L"Clear Scrollback", L"Ctrl+Shift+K",
                                  true));
+    items.push_back(MakeMenuItem(kCmdToggleQuake, L"Quake Mode", L"Win+`", true, quake_));
     items.push_back(MakeSeparator());
     items.push_back(MakeMenuItem(kCmdNewTab, L"New Tab", L"Ctrl+Shift+T", true));
     items.push_back(MakeMenuItem(kCmdCloseTab, L"Close Tab", L"Ctrl+Shift+W", true));
@@ -1017,7 +1112,7 @@ void App::layout() {
         return;
     }
     dpi_ = DpiOfWindow(hwnd_);
-    const int tabHeight = tabBar_.preferredHeight(hwnd_);
+    const int tabHeight = quake_ ? 0 : tabBar_.preferredHeight(hwnd_);
     const int contentTop = tabHeight;
     const int contentHeight = std::max(0, height - contentTop);
 
@@ -1150,6 +1245,15 @@ LRESULT App::handleMessage(UINT message, WPARAM wParam, LPARAM lParam) {
     }
 
     switch (message) {
+    case WM_HOTKEY:
+        if (wParam == kQuakeHotkey) {
+            if (!quake_) toggleQuake();
+            else if (IsWindowVisible(hwnd_) && !IsIconic(hwnd_) && GetForegroundWindow() == hwnd_)
+                hideQuake();
+            else summonQuake();
+            return 0;
+        }
+        break;
     case kTrayMessage:
         if (lParam == WM_LBUTTONUP || lParam == WM_LBUTTONDBLCLK) {
             restoreFromTray();
@@ -1175,6 +1279,7 @@ LRESULT App::handleMessage(UINT message, WPARAM wParam, LPARAM lParam) {
         onCommand(LOWORD(wParam));
         return 0;
     case WM_NCCALCSIZE:
+        if (quake_) return 0;
         if (wParam) {
             auto* params = reinterpret_cast<NCCALCSIZE_PARAMS*>(lParam);
             const UINT dpi = DpiOfWindow(hwnd_);
@@ -1190,6 +1295,7 @@ LRESULT App::handleMessage(UINT message, WPARAM wParam, LPARAM lParam) {
         }
         break;
     case WM_NCHITTEST: {
+        if (quake_) return HTCLIENT;
         POINT client{GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
         ScreenToClient(hwnd_, &client);
         const int titleBottom = tabBar_.preferredHeight(hwnd_);
@@ -1200,6 +1306,11 @@ LRESULT App::handleMessage(UINT message, WPARAM wParam, LPARAM lParam) {
     }
     case WM_SIZE:
         if (wParam == SIZE_MINIMIZED) {
+            if (quake_) {
+                ShowWindow(hwnd_, SW_HIDE);
+                addTrayIcon();
+                return 0;
+            }
             if (settings_.minimizeToTray && !trayIcon_ && addTrayIcon()) {
                 ShowWindow(hwnd_, SW_HIDE);
             }
@@ -1239,6 +1350,9 @@ LRESULT App::handleMessage(UINT message, WPARAM wParam, LPARAM lParam) {
             saveWindowPlacement();
         }
         return 0;
+    case WM_DISPLAYCHANGE:
+        if (quake_) placeQuake();
+        return 0;
     case WM_GETMINMAXINFO: {
         auto* info = reinterpret_cast<MINMAXINFO*>(lParam);
         info->ptMinTrackSize.x = theme::Scale(560, dpi_);
@@ -1254,6 +1368,7 @@ LRESULT App::handleMessage(UINT message, WPARAM wParam, LPARAM lParam) {
         for (auto& tab : tabs_) {
             tab->view->applyDpi(dpi_);
         }
+        if (quake_) placeQuake();
         layout();
         return 0;
     }
@@ -1316,6 +1431,7 @@ LRESULT App::handleMessage(UINT message, WPARAM wParam, LPARAM lParam) {
         DestroyWindow(hwnd_);
         return 0;
     case WM_DESTROY:
+        if (quakeHotkey_) UnregisterHotKey(hwnd_, kQuakeHotkey);
         removeTrayIcon();
         closeAllTabs();
         if (accel_) {

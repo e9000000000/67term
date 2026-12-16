@@ -71,6 +71,17 @@ Reference numbers (this machine, release build):
 - Type `exit`: the tab closes automatically; other tabs stay open. Exiting the
   last tab closes the window. A shell startup failure stays visible for diagnosis
   and `Ctrl+Shift+R` retries it.
+- Quake Mode: with 67t running, press Win+backtick from another application.
+  The current 67t window slides down into the top half of the mouse's monitor,
+  without title/tab chrome. Press again while focused to hide it; press again
+  to restore the same session. With another app focused, the shortcut summons
+  67t instead of hiding it. Check a second monitor and mixed DPI, minimize/hide,
+  tray restore, disabled Windows animations, and display disconnection. F11
+  restores the original window size, position, maximized state and tabs. Normal
+  window placement must survive closing in Quake Mode. View > Quake Mode also
+  toggles the mode; the terminal context menu offers it while chrome is hidden.
+  If Windows Terminal owns Win+backtick, this menu action explains the conflict;
+  close the conflicting app and retry. Closing the final tab still exits 67t.
 - Resize the window and run `mode con` / `$Host.UI.RawUI.WindowSize`; check the
   reported size.
 - Run a mouse-aware program if available (`more`, `vim`), verify clicks/wheel.

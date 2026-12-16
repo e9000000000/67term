@@ -67,6 +67,10 @@ private:
     std::wstring shellDisplayName() const;
 
     void toggleFullscreen();
+    void toggleQuake();
+    void summonQuake();
+    void placeQuake();
+    void hideQuake();
     void applyFontSize(int size);
     void applyScrollback(int lines);
     void applyCursorBlink(bool enabled);
@@ -103,6 +107,10 @@ private:
     bool closing_ = false;
     bool trayIcon_ = false;
     bool fullscreen_ = false;
+    bool quake_ = false;
+    bool quakeHotkey_ = false;
+    WINDOWPLACEMENT quakePlacement_{sizeof(WINDOWPLACEMENT)};
+    LONG_PTR quakeStyle_ = 0;
     bool sessionReady_ = false;
     LONG_PTR savedStyle_ = 0;
     RECT savedRect_{};
