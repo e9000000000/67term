@@ -184,10 +184,10 @@ void TabBar::computeLayout() {
     const int count = static_cast<int>(tabs_.size());
     if (vertical_) {
         const int row = preferredHeight(hwnd_);
-        const int viewport = std::max(0, height - row * 2);
+        const int viewport = std::max(0, height - row);
         scrollX_ = std::clamp(scrollX_, 0, std::max(0, count * row - viewport));
-        menuRect_ = {0, 0, width, row};
-        plusRect_ = {0, height - row, width, height};
+        menuRect_ = {0, 0, burgerWidth, row};
+        plusRect_ = {width - plusWidth, 0, width, row};
         int y = row - scrollX_;
         for (int i = 0; i < count; ++i) {
             tabRects_.push_back(RECT{0, y, width, y + row});
@@ -248,7 +248,7 @@ void TabBar::ensureActiveVisible() {
         const int row = preferredHeight(hwnd_);
         const RECT& rect = tabRects_[active_];
         if (rect.top < row) scrollX_ += rect.top - row;
-        else if (rect.bottom > client.bottom - row) scrollX_ += rect.bottom - (client.bottom - row);
+        else if (rect.bottom > client.bottom) scrollX_ += rect.bottom - client.bottom;
         computeLayout();
         return;
     }
@@ -320,7 +320,7 @@ void TabBar::paint(HDC target) {
     const int viewportLeft = theme::Scale(32, dpi_);
     const int viewportRight = width - theme::Scale(34, dpi_);
     const int savedClip = SaveDC(dc);
-    if (vertical_) IntersectClipRect(dc, 0, preferredHeight(hwnd_), width, height - preferredHeight(hwnd_));
+    if (vertical_) IntersectClipRect(dc, 0, preferredHeight(hwnd_), width, height);
     else IntersectClipRect(dc, viewportLeft, 0, viewportRight, height);
     for (size_t i = 0; i < tabs_.size(); ++i) {
         const RECT& rect = tabRects_[i];

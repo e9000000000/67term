@@ -851,6 +851,8 @@ void App::toggleQuake() {
         quake_ = false;
         tabBar_.setVertical(false);
         ShowWindow(hwnd_, SW_HIDE);
+        const DWMNCRENDERINGPOLICY policy = DWMNCRP_USEWINDOWSTYLE;
+        DwmSetWindowAttribute(hwnd_, DWMWA_NCRENDERING_POLICY, &policy, sizeof(policy));
         SetWindowLongPtrW(hwnd_, GWL_STYLE, quakeStyle_);
         SetWindowPlacement(hwnd_, &quakePlacement_);
         SetWindowPos(hwnd_, nullptr, 0, 0, 0, 0,
@@ -871,6 +873,10 @@ void App::toggleQuake() {
     ShowWindow(hwnd_, SW_RESTORE);
     ShowWindow(hwnd_, SW_HIDE);
     quake_ = true;
+    // Keep native edge sizing, but draw the entire dropdown ourselves. Otherwise
+    // activation and title changes can paint a classic frame over the client.
+    const DWMNCRENDERINGPOLICY policy = DWMNCRP_DISABLED;
+    DwmSetWindowAttribute(hwnd_, DWMWA_NCRENDERING_POLICY, &policy, sizeof(policy));
     SetWindowLongPtrW(hwnd_, GWL_STYLE,
                       (quakeStyle_ & ~WS_OVERLAPPEDWINDOW & ~WS_VISIBLE) | WS_POPUP | WS_THICKFRAME);
     tabBar_.setVertical(true);
@@ -1456,6 +1462,24 @@ LRESULT App::handleMessage(UINT message, WPARAM wParam, LPARAM lParam) {
             params->rgrc[0].bottom -= frameY;
             return 0;
         }
+        break;
+    case WM_NCPAINT:
+        if (quake_) return 0;
+        break;
+    case WM_SETTEXT:
+    case WM_SETICON:
+        if (quake_) {
+            // DefWindowProc can draw the legacy caption directly on title/icon
+            // updates, bypassing WM_NCPAINT. Keep metadata without that paint.
+            const LONG_PTR style = GetWindowLongPtrW(hwnd_, GWL_STYLE);
+            SetWindowLongPtrW(hwnd_, GWL_STYLE, style & ~WS_VISIBLE);
+            const LRESULT result = DefWindowProcW(hwnd_, message, wParam, lParam);
+            SetWindowLongPtrW(hwnd_, GWL_STYLE, style);
+            return result;
+        }
+        break;
+    case WM_NCACTIVATE:
+        if (quake_) return TRUE;
         break;
     case WM_NCHITTEST: {
         if (quake_) {

@@ -803,10 +803,12 @@ void TestStartupComponents(Harness& h) {
         h.check(eventIs(tabbar_events::kReorder, 0) &&
                 reinterpret_cast<UINT_PTR>(GetPropW(host, L"67tTestTarget")) == 3,
                 L"quake: vertical drag reorders by row");
-        click(sidebarWidth / 2, sidebarHeight - row / 2);
-        h.check(eventIs(tabbar_events::kNew, 0), L"quake: sidebar plus stays fixed at bottom");
+        click(sidebarWidth - theme::Scale(17, DpiOfWindow(host)), row / 2);
+        h.check(eventIs(tabbar_events::kNew, 0), L"quake: sidebar plus stays at top right");
+        click(theme::Scale(16, DpiOfWindow(host)), row / 2);
+        h.check(eventIs(tabbar_events::kMenu, 0), L"quake: sidebar burger stays at top left");
         tabs.setTabs(sidebarTabs, 19);
-        click(sidebarWidth / 2, sidebarHeight - row - row / 2);
+        click(sidebarWidth / 2, sidebarHeight - row / 2);
         h.check(eventIs(tabbar_events::kSelect, 19), L"quake: sidebar scrolls active tab into view");
         tabs.setVertical(false);
         tabs.layout(0, 0, 1200, row);

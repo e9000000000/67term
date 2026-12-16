@@ -92,7 +92,10 @@ Reference numbers (this machine, release build):
   must persist independently of normal window placement. Show and hide each take
   200 ms; rapidly toggling midway reverses the animation without typing into
   the shell. Disabled Windows animations switch instantly. Check tab selection,
-  close buttons, plus, scrolling long tab lists and vertical drag reordering.
+  close buttons, scrolling long tab lists and vertical drag reordering. The
+  burger sits at the top left and plus at the top right of the sidebar, on the
+  same row. No native light frame or caption should appear, including after
+  focus changes, OSC title updates, resizing, or dropdown animations.
 - Resize the window and run `mode con` / `$Host.UI.RawUI.WindowSize`; check the
   reported size.
 - Run a mouse-aware program if available (`more`, `vim`), verify clicks/wheel.
